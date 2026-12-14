@@ -16,11 +16,13 @@ Android camera application built with Kotlin, Jetpack Compose and CameraX.
 - New marble-portrait launcher icon.
 - Adaptive icon uses the approved artwork on a black background.
 
-## Build and distribution
-Run the **Build DELUSIONS APK** workflow manually with `workflow_dispatch`, or push to `delusions-icon-v0.25.4-release`.
-The workflow builds the debug APK and publishes it as a GitHub Releases pre-release asset. It does not upload APKs to Actions artifact storage.
+## Build verification
+Run the **Verify DELUSIONS build** workflow manually with `workflow_dispatch`.
+It checks out the selected commit, configures Java 17 and Gradle 8.9, and runs `:app:assembleDebug`.
 
-Persistent signing is configured separately through repository Actions secrets. Without those secrets, the build uses the temporary runner debug key and is not guaranteed to install as an in-place update.
+This workflow is verification only. It does not publish an APK, create a GitHub Release, or upload an Actions artifact. APK distribution must use a separate release workflow.
+
+Persistent signing is configured separately through repository Actions secrets. Without those secrets, a debug build uses the temporary runner debug key and is not guaranteed to install as an in-place update.
 
 ## Project structure
 - `app/` — Android application source and resources
