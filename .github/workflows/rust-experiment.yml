@@ -1,24 +1,23 @@
 name: Rust Photo Engine Experiment
-
 on:
   push:
-    branches:
-      - Delusions-Rust-GPUTEXTURE-experiment
+    branches: [Delusions-Rust-GPUTEXTURE-experiment]
     paths:
       - "native/rust-photo-engine/**"
       - "app/src/main/java/com/delusions/camera/nativeengine/**"
+      - "app/src/androidTest/**"
+      - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
   pull_request:
-    branches:
-      - Delusions-Rust-GPUTEXTURE-experiment
+    branches: [Delusions-Rust-GPUTEXTURE-experiment]
     paths:
       - "native/rust-photo-engine/**"
       - "app/src/main/java/com/delusions/camera/nativeengine/**"
+      - "app/src/androidTest/**"
+      - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
-
 permissions:
   contents: read
-
 jobs:
   rust-tests:
     name: Rust unit tests
@@ -33,15 +32,10 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-      - name: Run unit tests
-        run: cargo test --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
-      - name: Check formatting
-        run: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
-      - name: Check lint
-        run: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
-
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
+      - run: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
   android-native:
     name: Build Android native libraries
     runs-on: ubuntu-latest
@@ -55,10 +49,8 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Install stable Rust
-        uses: dtolnay/rust-toolchain@stable
-      - name: Add Android Rust target
-        run: rustup target add aarch64-linux-android
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add aarch64-linux-android
       - name: Install Android NDK
         shell: bash
         run: |
@@ -73,20 +65,17 @@ jobs:
           fi
           test -d "$NDK_PATH"
           echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
-      - name: Install cargo-ndk
-        run: cargo install cargo-ndk --locked
+      - run: cargo install cargo-ndk --locked
       - name: Build arm64-v8a library
         working-directory: native/rust-photo-engine
         run: cargo ndk -t arm64-v8a -o ../../build/android/jniLibs build --release
-      - name: Upload native library
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: delusions-rust-arm64-v8a
           path: build/android/jniLibs/
           if-no-files-found: error
-
   android-apk-smoke:
-    name: Package JNI library and compile Android app
+    name: Package native library and compile app plus instrumentation tests
     needs: android-native
     runs-on: ubuntu-latest
     steps:
@@ -99,25 +88,23 @@ jobs:
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags origin "${GITHUB_SHA}"
           git checkout --detach FETCH_HEAD
-      - name: Download native library
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: delusions-rust-arm64-v8a
           path: app/src/main/jniLibs
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug --stacktrace
-      - name: Upload JNI smoke-test APK
-        uses: actions/upload-artifact@v4
+      - name: Assemble debug and instrumentation APKs
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v4
         with:
-          name: delusions-jni-smoke-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: delusions-rust-gpu-prototype-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           if-no-files-found: error
