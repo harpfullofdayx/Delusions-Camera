@@ -18,21 +18,26 @@ jobs:
       - name: Confirm archive is present
         run: |
           set -euo pipefail
-          test -f markdownDelVuno-main.zip
-          echo "Starting DELUSIONS source extraction"
-      - name: Extract project into repository root
+          ARCHIVE="markdownDelVuno-delusions-icon-v0.25.4-release.zip"
+          test -f "$ARCHIVE"
+          echo "Found $ARCHIVE"
+      - name: Extract project without replacing active workflows
         run: |
           set -euo pipefail
-          unzip -q markdownDelVuno-main.zip
-          test -d markdownDelVuno-main/app
-          cp -a markdownDelVuno-main/. .
-          rm -rf markdownDelVuno-main markdownDelVuno-main.zip
-          rm -f .github/workflows/unpack-archive.yml
+          mkdir -p extracted
+          unzip -q markdownDelVuno-delusions-icon-v0.25.4-release.zip -d extracted
+          APP_DIR="$(find extracted -mindepth 2 -maxdepth 4 -type d -name app | head -n 1)"
+          test -n "$APP_DIR"
+          PROJECT_ROOT="$(dirname "$APP_DIR")"
+          test -f "$PROJECT_ROOT/settings.gradle.kts"
+          test -f "$APP_DIR/src/main/AndroidManifest.xml"
+          rsync -a --exclude='/.github/workflows/***' "$PROJECT_ROOT"/ ./
+          rm -rf extracted markdownDelVuno-delusions-icon-v0.25.4-release.zip
       - name: Commit unpacked project
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "Unpack DELUSIONS project source"
+          git commit -m "Import DELUSIONS v0.25.4 source"
           git push origin HEAD:main
