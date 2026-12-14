@@ -317,16 +317,22 @@ private fun DelusionsApp() {
         it.facing == CameraCharacteristics.LENS_FACING_BACK && it.physicalCameraId == null
     }
     var availableResolutionSizes by remember { mutableStateOf(emptyList<String>()) }
-    var resolutionOptions by remember { mutableStateOf(listOf("MAX", "HIGH", "MEDIUM")) }
-    var selectedResolution by remember { mutableStateOf("MAX") }
+    var resolutionOptions by remember { mutableStateOf(listOf("AUTO")) }
+    var selectedResolution by remember { mutableStateOf("AUTO") }
     var actualCaptureResolution by remember { mutableStateOf("—") }
     LaunchedEffect(selectedLens?.cameraId, selectedLens?.physicalCameraId) {
         val available = CameraCapabilities.discoverJpegResolutions(context, selectedLens)
         availableResolutionSizes = available
-        resolutionOptions = listOf("MAX", "HIGH", "MEDIUM")
+        val discoveredOptions = available.mapNotNull(::resolutionOptionLabel)
+            .distinctBy { it.substringBefore(" MP") }
+        resolutionOptions = discoveredOptions.ifEmpty { listOf("AUTO") }
         val key = CameraCapabilities.resolutionPreferenceKey(selectedLens)
         val saved = prefs.getString(key, "MAX") ?: "MAX"
-        selectedResolution = saved.takeIf { it in resolutionOptions } ?: "MAX"
+        selectedResolution = when {
+            saved == "MAX" -> resolutionOptions.first()
+            saved in resolutionOptions -> saved
+            else -> resolutionOptions.first()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -843,7 +849,17 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier, 
     }
 }
 
-private fun resolutionSizeForMode(mode: String, sizes: List<String>): Size? {
+private fun resolutionOptionLabel(value: String): String? {
+    val parts = value.split("×")
+    if (parts.size != 2) return null
+    val width = parts[0].toIntOrNull() ?: return null
+    val height = parts[1].toIntOrNull() ?: return null
+    if (width <= 0 || height <= 0) return null
+    val megapixels = (width.toLong() * height.toLong() + 500_000L) / 1_000_000L
+    return "$megapixels MP · $value"
+}
+
+private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
     val parsed = sizes.mapNotNull { value ->
         val parts = value.split("×")
         if (parts.size != 2) null else {
@@ -852,12 +868,14 @@ private fun resolutionSizeForMode(mode: String, sizes: List<String>): Size? {
         }
     }.sortedByDescending { it.width.toLong() * it.height.toLong() }
     if (parsed.isEmpty()) return null
-    return when (mode) {
-        "MAX" -> parsed.first()
-        "HIGH" -> parsed.getOrElse(1) { parsed.first() }
-        "MEDIUM" -> parsed.getOrElse((parsed.size - 1) / 2) { parsed.last() }
-        else -> null
-    }
+    if (option == "MAX" || option.startsWith("MAX ·")) return parsed.first()
+    val dimensions = option.substringAfter("·", "").trim()
+    if (dimensions.isBlank()) return null
+    val parts = dimensions.split("×")
+    if (parts.size != 2) return null
+    val width = parts[0].toIntOrNull() ?: return null
+    val height = parts[1].toIntOrNull() ?: return null
+    return parsed.firstOrNull { it.width == width && it.height == height }
 }
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -1464,7 +1482,7 @@ private fun SettingsScreen(
                 }
             }
             Text("REQUESTED  $selectedResolution    ·    ACTUAL  $actualCaptureResolution", color = Muted, fontSize = 11.sp)
-            Text("MAX = largest advertised size · HIGH = next size · MEDIUM = middle size. Unsupported exact sizes fall back to AUTO and are reported.", color = Muted, fontSize = 11.sp)
+            Text("Options are discovered from this camera's advertised JPEG sizes. CameraX confirms the selected size when binding; unsupported combinations fall back to AUTO and report the actual size.", color = Muted, fontSize = 11.sp)
         }
         if (photoFormat != "PNG") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
