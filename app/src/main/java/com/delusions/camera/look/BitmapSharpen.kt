@@ -61,4 +61,5 @@ object BitmapSharpen {
             b.setPixels(output, 0, w, 0, top, w, rows)
             top += rows
         }
+    }
 }
