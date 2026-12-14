@@ -151,26 +151,51 @@ class RustGpuPrototypeActivity : Activity() {
         }
         source.position(0)
 
-        val cpuBuffer = ByteBuffer.allocateDirect(byteCount)
-        cpuBuffer.put(source.duplicate().apply { position(0) }).position(0)
-        val cpuNs = measureNanoTime {
-            check(NativePhotoEngine.nativeApplyExposureTiled(cpuBuffer, width, height, width * 4, EXPOSURE, 0) == 0) {
-                "Rust tiled processing returned an error"
-            }
+        fun freshCopy(): ByteBuffer = ByteBuffer.allocateDirect(byteCount).apply {
+            put(source.duplicate().apply { position(0) })
+            position(0)
         }
+        fun median(values: List<Long>): Long = values.sorted()[values.size / 2]
 
-        var uploadNs = 0L
-        var computeNs = 0L
-        var readbackNs = 0L
-        val gpuBuffer = GpuTextureSession(width, height).use { gpu ->
-            uploadNs = measureNanoTime { gpu.upload(source) }
-            computeNs = measureNanoTime {
-                gpu.applyExposure(GPU_PASS_ONE)
-                gpu.applyExposure(GPU_PASS_TWO)
+        val cpuTimes = mutableListOf<Long>()
+        val uploadTimes = mutableListOf<Long>()
+        val computeTimes = mutableListOf<Long>()
+        val readbackTimes = mutableListOf<Long>()
+        var finalCpu = freshCopy()
+        var finalGpu = ByteBuffer.allocateDirect(byteCount)
+
+        GpuTextureSession(width, height).use { gpu ->
+            // One warm-up pass per backend, excluded from reported timings.
+            val warmCpu = freshCopy()
+            check(NativePhotoEngine.nativeApplyExposureTiled(warmCpu, width, height, width * 4, EXPOSURE, 0) == 0) {
+                "Rust warm-up failed"
             }
-            lateinit var readback: ByteBuffer
-            readbackNs = measureNanoTime { readback = gpu.readback() }
-            readback
+            gpu.upload(source)
+            gpu.applyExposure(GPU_PASS_ONE)
+            gpu.applyExposure(GPU_PASS_TWO)
+            gpu.readback()
+
+            repeat(BENCHMARK_ROUNDS) {
+                val cpuBuffer = freshCopy()
+                val cpuNs = measureNanoTime {
+                    check(NativePhotoEngine.nativeApplyExposureTiled(cpuBuffer, width, height, width * 4, EXPOSURE, 0) == 0) {
+                        "Rust tiled processing returned an error"
+                    }
+                }
+                val uploadNs = measureNanoTime { gpu.upload(source) }
+                val computeNs = measureNanoTime {
+                    gpu.applyExposure(GPU_PASS_ONE)
+                    gpu.applyExposure(GPU_PASS_TWO)
+                }
+                lateinit var gpuBuffer: ByteBuffer
+                val readbackNs = measureNanoTime { gpuBuffer = gpu.readback() }
+                cpuTimes += cpuNs
+                uploadTimes += uploadNs
+                computeTimes += computeNs
+                readbackTimes += readbackNs
+                finalCpu = cpuBuffer
+                finalGpu = gpuBuffer
+            }
         }
 
         val cpuPixels = IntArray(count)
@@ -180,14 +205,14 @@ class RustGpuPrototypeActivity : Activity() {
         var differentPixels = 0
         for (i in 0 until count) {
             val offset = i * 4
-            val cr = cpuBuffer.get(offset).toInt() and 255
-            val cg = cpuBuffer.get(offset + 1).toInt() and 255
-            val cb = cpuBuffer.get(offset + 2).toInt() and 255
-            val ca = cpuBuffer.get(offset + 3).toInt() and 255
-            val gr = gpuBuffer.get(offset).toInt() and 255
-            val gg = gpuBuffer.get(offset + 1).toInt() and 255
-            val gb = gpuBuffer.get(offset + 2).toInt() and 255
-            val ga = gpuBuffer.get(offset + 3).toInt() and 255
+            val cr = finalCpu.get(offset).toInt() and 255
+            val cg = finalCpu.get(offset + 1).toInt() and 255
+            val cb = finalCpu.get(offset + 2).toInt() and 255
+            val ca = finalCpu.get(offset + 3).toInt() and 255
+            val gr = finalGpu.get(offset).toInt() and 255
+            val gg = finalGpu.get(offset + 1).toInt() and 255
+            val gb = finalGpu.get(offset + 2).toInt() and 255
+            val ga = finalGpu.get(offset + 3).toInt() and 255
             cpuPixels[i] = Color.argb(ca, cr, cg, cb)
             gpuPixels[i] = Color.argb(ga, gr, gg, gb)
             val delta = maxOf(abs(cr - gr), abs(cg - gg), abs(cb - gb), abs(ca - ga))
@@ -202,19 +227,20 @@ class RustGpuPrototypeActivity : Activity() {
             appendLine("REAL PHOTO COMPARISON")
             appendLine("$width x $height | RGBA8 | ${byteCount / 1024} KiB per buffer")
             appendLine("Source: scaled for prototype (max edge $MAX_EDGE px)")
+            appendLine("Warm-up: 1 | measured rounds: $BENCHMARK_ROUNDS")
             appendLine()
-            appendLine("Rust tiled CPU: ${ms(cpuNs)}")
-            appendLine("GPU upload:     ${ms(uploadNs)}")
-            appendLine("GPU compute x2: ${ms(computeNs)}")
-            appendLine("GPU readback:   ${ms(readbackNs)}")
+            appendLine("Rust CPU median: ${ms(median(cpuTimes))}")
+            appendLine("GPU upload median: ${ms(median(uploadTimes))}")
+            appendLine("GPU compute x2 median: ${ms(median(computeTimes))}")
+            appendLine("GPU readback median: ${ms(median(readbackTimes))}")
+            appendLine("GPU total median: ${ms(median(uploadTimes) + median(computeTimes) + median(readbackTimes))}")
             appendLine()
             appendLine("Max channel delta: $maxDelta")
             appendLine("Pixels delta > 1:  $differentPixels / $count")
             appendLine("Mean max-channel delta: ${"%.3f".format(totalDelta.toDouble() / count)}")
             appendLine()
-            appendLine("Both paths apply exposure 1.5; GPU keeps the texture resident between two passes.")
-            appendLine("GPU upload and readback are included separately, not hidden.")
-            appendLine("Exploratory timings; one run, no warm-up or thermal normalization.")
+            appendLine("Both paths apply nominal exposure 1.5; GPU uses two resident texture passes.")
+            appendLine("Timings are medians of $BENCHMARK_ROUNDS rounds after one warm-up; device thermal state still affects results.")
         }
         if (bitmap !== decoded) bitmap.recycle()
         decoded.recycle()
@@ -229,6 +255,7 @@ class RustGpuPrototypeActivity : Activity() {
     companion object {
         private const val REQUEST_PHOTO = 41
         private const val MAX_EDGE = 1536
+        private const val BENCHMARK_ROUNDS = 5
         private const val EXPOSURE = 1.5f
         private const val GPU_PASS_ONE = 1.25f
         private const val GPU_PASS_TWO = 1.2f
