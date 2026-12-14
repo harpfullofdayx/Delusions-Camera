@@ -369,7 +369,7 @@ private fun DelusionsApp() {
                 actualCaptureResolution = actualCaptureResolution,
                 onResolutionChange = { value ->
                     selectedResolution = value
-                    prefs.edit().putString(resolutionPreferenceKey(selectedLens), value).apply()
+                    prefs.edit().putString(CameraCapabilities.resolutionPreferenceKey(selectedLens), value).apply()
                 },
                 timerSeconds = timerSeconds,
                 shutterSoundEnabled = shutterSoundEnabled,
