@@ -1,0 +1,33 @@
+name: Unpack DELUSIONS source archive
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'markdownDelVuno-main.zip'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Extract project into repository root
+        run: |
+          set -euo pipefail
+          test -f markdownDelVuno-main.zip
+          unzip -q markdownDelVuno-main.zip
+          test -d markdownDelVuno-main/app
+          cp -a markdownDelVuno-main/. .
+          rm -rf markdownDelVuno-main markdownDelVuno-main.zip
+          rm -f .github/workflows/unpack-archive.yml
+      - name: Commit unpacked project
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Unpack DELUSIONS project source"
+          git push origin HEAD:main
