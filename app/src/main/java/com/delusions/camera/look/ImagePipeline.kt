@@ -136,7 +136,11 @@ object ImagePipeline {
                         g = mix(baseG, darkG, scar * .85f) + .69f * ashGlow
                         b = mix(baseB, darkB, scar * .85f) + .57f * ashGlow
                     }
-                    Look.NEGATIVE -> {r=1f-r;g=1f-g;b=1f-b}
+                    Look.NEGATIVE -> {
+                        r = NegativeLook.red(r)
+                        g = NegativeLook.green(g)
+                        b = NegativeLook.blue(b)
+                    }
                     Look.GREY -> {r=l;g=l;b=l}
                     Look.RED -> {g=0f;b=0f}
                     Look.THERMAL -> {
