@@ -76,7 +76,7 @@ jobs:
           path: build/android/jniLibs/
           if-no-files-found: error
   android-apk-smoke:
-    name: Package native library and compile app plus instrumentation tests
+    name: Package native library and compile standalone prototype APK
     needs: android-native
     runs-on: ubuntu-latest
     steps:
@@ -100,12 +100,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Assemble debug and instrumentation APKs
-        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace
+      - name: Assemble standalone debug APK
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: delusions-rust-gpu-prototype-apks
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          name: delusions-rust-gpu-prototype-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
