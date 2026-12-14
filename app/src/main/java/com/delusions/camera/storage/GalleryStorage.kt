@@ -55,7 +55,15 @@ object GalleryStorage {
         val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
         val directory = File(pictures, "DELUSIONS")
         if (!directory.exists() && !directory.mkdirs()) return false
-        val destination = File(directory, displayName)
+        val requested = File(directory, displayName)
+        val stem = requested.nameWithoutExtension
+        val extension = requested.extension
+        var destination = requested
+        var suffix = 1
+        while (destination.exists()) {
+            destination = File(directory, "${stem}_${suffix}.${extension}")
+            suffix++
+        }
         return try {
             source.copyTo(destination, overwrite = false)
             MediaScannerConnection.scanFile(
