@@ -13,7 +13,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import com.delusions.camera.ui.theme.DarkroomPalette
 import android.os.Build
-import android.os.Bundle
 import android.provider.MediaStore
 import android.util.Size
 import android.widget.Toast
