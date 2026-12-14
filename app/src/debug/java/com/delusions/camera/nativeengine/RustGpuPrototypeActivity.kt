@@ -25,6 +25,7 @@ class RustGpuPrototypeActivity : Activity() {
     private lateinit var chooseButton: Button
     private lateinit var runButton: Button
     private lateinit var hardwareBufferButton: Button
+    private lateinit var imageReaderButton: Button
     private lateinit var output: TextView
     private lateinit var cpuImage: ImageView
     private lateinit var gpuImage: ImageView
@@ -63,6 +64,22 @@ class RustGpuPrototypeActivity : Activity() {
                 }
             }
         }
+        imageReaderButton = Button(this).apply {
+            text = "RUN IMAGEREADER → HARDWAREBUFFER PROBE"
+            setOnClickListener {
+                isEnabled = false
+                output.text = "Submitting a GPU frame to ImageReader and importing its HardwareBuffer..."
+                worker.execute {
+                    val result = runCatching { ImageReaderHardwareBufferProbe.run() }
+                    runOnUiThread {
+                        isEnabled = true
+                        output.text = result.getOrElse { error ->
+                            "IMAGEREADER PROBE FAILED: ${error.javaClass.simpleName}: ${error.message}"
+                        }
+                    }
+                }
+            }
+        }
         output = TextView(this).apply {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -76,6 +93,7 @@ class RustGpuPrototypeActivity : Activity() {
             addView(chooseButton, matchWrap())
             addView(runButton, matchWrap())
             addView(hardwareBufferButton, matchWrap())
+            addView(imageReaderButton, matchWrap())
             addView(output, matchWrap())
             addView(TextView(this@RustGpuPrototypeActivity).apply { text = "RUST CPU OUTPUT"; textSize = 12f; setPadding(16, 12, 16, 4) }, matchWrap())
             addView(cpuImage, matchWrap())
