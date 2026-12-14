@@ -92,7 +92,7 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
 /// supplied object is not a usable direct ByteBuffer.
 #[no_mangle]
 pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposure(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     buffer: JByteBuffer,
     width: jint,
