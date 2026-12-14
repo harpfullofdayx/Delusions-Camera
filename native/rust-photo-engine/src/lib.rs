@@ -88,9 +88,7 @@ pub fn apply_exposure_rgba8_tiled(
     }
 
     let rows_per_worker = (height as usize).div_ceil(workers);
-    let chunk_bytes = stride
-        .checked_mul(rows_per_worker)
-        .ok_or("tile overflow")?;
+    let chunk_bytes = stride.checked_mul(rows_per_worker).ok_or("tile overflow")?;
     std::thread::scope(|scope| {
         for chunk in pixels[..len].chunks_mut(chunk_bytes) {
             scope.spawn(move || expose_rows(chunk, row, stride, exposure));
