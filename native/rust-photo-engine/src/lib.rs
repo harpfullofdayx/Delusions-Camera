@@ -26,7 +26,8 @@ pub fn apply_exposure_rgba8(
         return Err("exposure must be finite and non-negative");
     }
 
-    for px in pixels.chunks_exact_mut(4) {
+    let (rgba_pixels, _remainder) = pixels.as_chunks_mut::<4>();
+    for px in rgba_pixels {
         px[0] = ((px[0] as f32 * exposure).round().clamp(0.0, 255.0)) as u8;
         px[1] = ((px[1] as f32 * exposure).round().clamp(0.0, 255.0)) as u8;
         px[2] = ((px[2] as f32 * exposure).round().clamp(0.0, 255.0)) as u8;
