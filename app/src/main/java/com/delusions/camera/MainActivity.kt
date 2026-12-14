@@ -117,6 +117,8 @@ import android.hardware.SensorManager
 import java.io.File
 import java.util.concurrent.Executors
 import com.delusions.camera.preview.PreviewEffects
+import com.delusions.camera.camera.CameraCapabilities
+import com.delusions.camera.camera.LensOption
 import com.delusions.camera.state.CameraSessionState
 import com.delusions.camera.state.FlashSetting
 import com.delusions.camera.state.LookState
@@ -169,108 +171,6 @@ class MainActivity : ComponentActivity() {
 }
 
 
-private data class LensOption(
-    val cameraId: String,
-    val label: String,
-    val multiplier: String,
-    val facing: Int,
-    val focalLengthMm: Float?,
-    val physicalCameraId: String? = null,
-    val physicalCameraIds: List<String> = emptyList()
-)
-
-private fun discoverLenses(context: Context): List<LensOption> {
-    val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-    val discovered = mutableListOf<LensOption>()
-
-    // Enumerate top-level logical/standalone cameras first. These entries must remain
-    // available even when the device does not expose physical-camera metadata.
-    manager.cameraIdList.forEach { cameraId ->
-        val characteristics = try {
-            manager.getCameraCharacteristics(cameraId)
-        } catch (_: Exception) {
-            return@forEach
-        }
-        val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
-            ?: return@forEach
-        val focalLengths = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-        val primaryFocal = focalLengths?.minOrNull()
-        val physicalIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            runCatching { characteristics.physicalCameraIds.sorted() }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-
-        discovered += LensOption(
-            cameraId = cameraId,
-            label = if (facing == CameraCharacteristics.LENS_FACING_FRONT) "FRONT" else "MAIN",
-            multiplier = primaryFocal?.let { String.format(Locale.US, "%.1f mm", it) } ?: "AUTO",
-            facing = facing,
-            focalLengthMm = primaryFocal,
-            physicalCameraId = null,
-            physicalCameraIds = physicalIds
-        )
-
-        // Physical IDs are NOT top-level CameraManager camera IDs. Their metadata
-        // must be obtained from the owning logical camera's characteristics.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            physicalIds.forEachIndexed { index, physicalId ->
-                val physical = runCatching {
-                    manager.getCameraCharacteristics(physicalId)
-                }.getOrNull() ?: return@forEachIndexed
-                val physicalFacing = physical.get(CameraCharacteristics.LENS_FACING) ?: facing
-                val physicalFocal = physical.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull()
-                discovered += LensOption(
-                    cameraId = cameraId,
-                    label = if (physicalFacing == CameraCharacteristics.LENS_FACING_FRONT) "FRONT ${index + 1}" else "MODULE ${index + 1}",
-                    multiplier = physicalFocal?.let { String.format(Locale.US, "%.1f mm", it) } ?: "PHYSICAL",
-                    facing = physicalFacing,
-                    focalLengthMm = physicalFocal,
-                    physicalCameraId = physicalId,
-                    physicalCameraIds = physicalIds
-                )
-            }
-        }
-    }
-
-    return discovered
-        .distinctBy { Triple(it.cameraId, it.physicalCameraId, it.facing) }
-        .sortedWith(
-            compareBy<LensOption> { if (it.facing == CameraCharacteristics.LENS_FACING_BACK) 0 else 1 }
-                .thenBy { it.focalLengthMm ?: Float.MAX_VALUE }
-                .thenBy { it.physicalCameraId ?: "" }
-        )
-}
-private fun discoverJpegResolutions(context: Context, lens: LensOption?): List<String> {
-    if (lens == null) return emptyList()
-    return runCatching {
-        val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-        val characteristics = if (lens.physicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            manager.getCameraCharacteristics(lens.physicalCameraId)
-        } else {
-            manager.getCameraCharacteristics(lens.cameraId)
-        }
-        val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        map?.getOutputSizes(ImageFormat.JPEG)
-            ?.map { size -> "${size.width}×${size.height}" }
-            ?.distinct()
-            ?.sortedByDescending { value ->
-                val parts = value.split("×")
-                parts[0].toLong() * parts[1].toLong()
-            }
-            .orEmpty()
-    }.getOrDefault(emptyList())
-}
-
-private fun resolutionPreferenceKey(lens: LensOption?): String =
-    "resolution_${lens?.cameraId ?: "auto"}_${lens?.physicalCameraId ?: "logical"}"
-
-private fun cameraSelectorForId(cameraId: String): CameraSelector =
-    CameraSelector.Builder().addCameraFilter { cameraInfos ->
-        cameraInfos.filter { info ->
-            try { Camera2CameraInfo.from(info).cameraId == cameraId } catch (_: Exception) { false }
-        }
-    }.build()
 
 @Composable
 private fun DelusionsApp() {
@@ -337,7 +237,7 @@ private fun DelusionsApp() {
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var previewReferenceWidth by remember { mutableIntStateOf(0) }
     var previewReferenceHeight by remember { mutableIntStateOf(0) }
-    val lensOptions = remember(permission) { if (permission) runCatching { discoverLenses(context) }.getOrDefault(emptyList()) else emptyList() }
+    val lensOptions = remember(permission) { if (permission) runCatching { CameraCapabilities.discoverLenses(context) }.getOrDefault(emptyList()) else emptyList() }
     var lastSelectedLook by remember {
         mutableStateOf(
             runCatching {
@@ -421,10 +321,10 @@ private fun DelusionsApp() {
     var selectedResolution by remember { mutableStateOf("MAX") }
     var actualCaptureResolution by remember { mutableStateOf("—") }
     LaunchedEffect(selectedLens?.cameraId, selectedLens?.physicalCameraId) {
-        val available = discoverJpegResolutions(context, selectedLens)
+        val available = CameraCapabilities.discoverJpegResolutions(context, selectedLens)
         availableResolutionSizes = available
         resolutionOptions = listOf("MAX", "HIGH", "MEDIUM")
-        val key = resolutionPreferenceKey(selectedLens)
+        val key = CameraCapabilities.resolutionPreferenceKey(selectedLens)
         val saved = prefs.getString(key, "MAX") ?: "MAX"
         selectedResolution = saved.takeIf { it in resolutionOptions } ?: "MAX"
     }
@@ -1344,7 +1244,7 @@ private fun CameraPreview(
             val preview = previewBuilder.build().also { it.surfaceProvider = view.surfaceProvider }
             val imageCapture = imageCaptureBuilder.build()
             try {
-                val selector = if (targetCameraId != null) cameraSelectorForId(targetCameraId)
+                val selector = if (targetCameraId != null) CameraCapabilities.cameraSelectorForId(targetCameraId)
                     else CameraSelector.DEFAULT_BACK_CAMERA
                 val sharedViewPort = view.viewPort
                 val requestedUseCases = UseCaseGroup.Builder().apply {
