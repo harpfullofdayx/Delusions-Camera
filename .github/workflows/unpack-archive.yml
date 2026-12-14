@@ -8,10 +8,13 @@ jobs:
   unpack:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
+      - name: Checkout SHA-256 repository
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags origin main
+          git checkout -B main FETCH_HEAD
       - name: Confirm archive is present
         run: |
           set -euo pipefail
