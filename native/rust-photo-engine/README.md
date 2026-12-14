@@ -7,7 +7,7 @@ Status: isolated prototype branch. This milestone combines a parallel native CPU
 - Rust JNI CPU path: checked RGBA8 direct-buffer processing, row-strided images, parallel row tiles, no intermediate Rust-owned image copy.
 - GLES 3.1 GPU path: Kotlin creates an EGL context and an RGBA8 2D texture. Source pixels are uploaded once; multiple compute passes operate on the same resident texture; readback is explicit.
 - Android instrumentation: compares Rust tiled CPU output with GPU compute output and logs elapsed times for a 512x512 RGBA8 image.
-- CI builds the ARM64 Rust shared library, packages debug and instrumentation APKs, and runs Rust tests, formatting and Clippy.
+- CI builds the ARM64 Rust shared library, packages the standalone debug prototype APK, and runs Rust tests, formatting and Clippy.
 
 ## Important boundaries
 
@@ -29,7 +29,7 @@ The debug APK includes a separate launcher entry named Rust GPU Prototype. It ru
 - Rust tests: cargo test --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
 - Rust formatting: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
 - Rust lint: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
-- Android compile: :app:assembleDebug :app:assembleDebugAndroidTest
+- Android compile: :app:assembleDebug
 - Device test: run PhotoEnginePrototypeTest on an Android device with GLES 3.1 support.
 
 ## Safety constraints
