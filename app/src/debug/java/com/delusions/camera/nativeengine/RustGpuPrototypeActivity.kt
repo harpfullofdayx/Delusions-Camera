@@ -91,8 +91,8 @@ class RustGpuPrototypeActivity : Activity() {
         val gpuResult = GpuTextureSession(width, height).use { gpu ->
             uploadNs = measureNanoTime { gpu.upload(source) }
             computeNs = measureNanoTime {
-                gpu.applyExposure(1.5f)
-                gpu.applyExposure(1.0f)
+                gpu.applyExposure(1.25f)
+                gpu.applyExposure(1.2f)
             }
             lateinit var result: ByteBuffer
             readbackNs = measureNanoTime { result = gpu.readback() }
