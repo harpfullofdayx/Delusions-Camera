@@ -58,6 +58,7 @@ object LookPhotoSaver {
                 worker.execute {
                     DebugLog.perf("QUEUE", "Capture processing worker wait=${(System.nanoTime() - queuedAt) / 1_000_000}ms · LOOK=${look.name}")
                     val outcome = process(appContext, source, look, noExif, jpegQuality, adjustments, outputFormat, outputHeif, metadataOptions, previewWidth, previewHeight, safeProgress)
+                    if (outcome != Outcome.FAILED) source.delete()
                     mainExecutor.execute {
                         when (outcome) {
                             Outcome.LOOK_SAVED -> {
@@ -114,6 +115,7 @@ object LookPhotoSaver {
                 appContext, source, look, noExif, jpegQuality,
                 adjustments, outputFormat, outputHeif, metadataOptions
             )
+            if (outcome != Outcome.FAILED) source.delete()
             mainExecutor.execute {
                 when (outcome) {
                     Outcome.LOOK_SAVED -> {
@@ -169,47 +171,48 @@ object LookPhotoSaver {
                     if (stage == "PROCESSING" && value >= 0.999f) DebugLog.perf("PROCESSING", "LOOK pixel pipeline completed")
                 }
             )
-            // A requested metadata policy must never fall back to the untouched source:
-            // doing so could silently restore GPS/camera/author fields the user disabled.
-            // PNG/HEIF also require a newly encoded output, so failure is terminal there too.
-            val metadataPolicyRequiresRewrite = noExif || !metadataOptions.isFull
-            if ((outputFormat == Bitmap.CompressFormat.PNG || outputHeif ||
-                    metadataPolicyRequiresRewrite) && !applied) {
-                return Outcome.FAILED
+            if (!applied) {
+                // Preserve the camera JPEG when a large image cannot enter the Look pipeline.
+                // Strip metadata whenever the selected privacy policy is not FULL.
+                val fallback = if (noExif || !metadataOptions.isFull) {
+                    File.createTempFile("delusions_private_original_", ".jpg", context.cacheDir).also {
+                        processed?.delete()
+                        processed = it
+                        if (!JpegPrivacy.stripMetadata(source, it)) return Outcome.FAILED
+                    }
+                } else source
+                reportProgress(onProgress, "SAVING", 0.0f)
+                val saved = saveToGallery(context, fallback, Bitmap.CompressFormat.JPEG)
+                reportProgress(onProgress, if (saved) "COMPLETE" else "FAILED", 1f)
+                return if (saved) Outcome.ORIGINAL_SAVED else Outcome.FAILED
             }
+
             reportProgress(onProgress, "SAVING", 0.0f)
             val saveStartedAt = System.nanoTime()
-            val candidate = if (applied) out else source
             val finalFile: File
             val saved: Boolean
             if (outputHeif) {
-                heifBitmap = BitmapFactory.decodeFile(candidate.absolutePath) ?: return Outcome.FAILED
+                heifBitmap = BitmapFactory.decodeFile(out.absolutePath) ?: return Outcome.FAILED
                 val heif = File.createTempFile("delusions_export_", ".heic", context.cacheDir)
                 processed?.delete()
                 processed = heif
-                val exif = if (noExif) null else HeifPhotoEncoder.extractExifBlock(candidate)
+                val exif = if (noExif) null else HeifPhotoEncoder.extractExifBlock(out)
                 val encoded = HeifPhotoEncoder.encode(heifBitmap!!, heif, jpegQuality, exif)
                 finalFile = heif
                 saved = encoded && saveToGallery(context, finalFile, outputFormat, outputHeif = true)
             } else {
-                // LookPhotoProcessor writes a fresh bitmap when metadata must be removed,
-                // so a second JPEG strip/re-encode is unnecessary.
-                finalFile = candidate
+                finalFile = out
                 saved = saveToGallery(context, finalFile, outputFormat)
             }
             DebugLog.perf("STORAGE", "Gallery encoding/publish step ${(System.nanoTime() - saveStartedAt) / 1_000_000} ms")
             reportProgress(onProgress, if (saved) "COMPLETE" else "FAILED", 1f)
-            when {
-                !saved -> Outcome.FAILED
-                applied -> Outcome.LOOK_SAVED
-                else -> Outcome.ORIGINAL_SAVED
-            }
+            if (saved) Outcome.LOOK_SAVED else Outcome.FAILED
         } catch (error: Throwable) {
             DebugLog.exception("STORAGE", "Photo save failed: ${error.javaClass.simpleName}", error)
             Outcome.FAILED
         } finally {
             heifBitmap?.recycle()
-            source.delete()
+            // Source deletion is handled by the caller only after a confirmed save.
             processed?.delete()
             // Release the deferred journal writer only after every processing exit path.
             DebugLog.endProcessing()
@@ -217,7 +220,7 @@ object LookPhotoSaver {
     }
 
     private fun saveToGallery(context: Context, file: File, outputFormat: Bitmap.CompressFormat, outputHeif: Boolean = false): Boolean {
-        val name = "DELUSIONS_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val name = "DELUSIONS_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
         val isPng = outputFormat == Bitmap.CompressFormat.PNG
         val extension = if (outputHeif) "heic" else if (isPng) "png" else "jpg"
         val mimeType = if (outputHeif) "image/heic" else if (isPng) "image/png" else "image/jpeg"
