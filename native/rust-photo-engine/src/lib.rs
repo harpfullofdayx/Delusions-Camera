@@ -1,7 +1,12 @@
 //! Experimental native pixel-buffer core for DELUSIONS.
 //!
-//! This crate intentionally has no Android or GPU dependency yet. It establishes
-//! a small, testable buffer API before adding JNI / AHardwareBuffer interop.
+//! The crate exposes a checked RGBA8 processing API and a JNI bridge that operates
+//! directly on a caller-owned direct ByteBuffer. It does not allocate or copy the
+//! image buffer in the JNI path.
+
+use jni::objects::{JByteBuffer, JClass};
+use jni::sys::{jfloat, jint};
+use jni::JNIEnv;
 
 /// Validate packed RGBA8 dimensions and return the required byte length.
 pub fn rgba8_len(width: u32, height: u32) -> Option<usize> {
@@ -71,25 +76,53 @@ pub fn apply_exposure_rgba8_strided(
     Ok(())
 }
 
-/// C ABI smoke-test entry point. Returns 0 on success and -1 on invalid input.
-///
-/// # Safety
-/// data must point to a writable allocation of at least data_len bytes and remain
-/// valid and exclusively borrowed for the duration of this call.
+/// JNI smoke test. The Kotlin declaration is a static external method on
+/// com.delusions.camera.nativeengine.NativePhotoEngine.
 #[no_mangle]
-pub unsafe extern "C" fn delusions_rgba8_apply_exposure(
-    data: *mut u8,
-    data_len: usize,
-    width: u32,
-    height: u32,
-    row_stride: usize,
-    exposure: f32,
-) -> i32 {
-    if data.is_null() {
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeVersion(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    1
+}
+
+/// Process a direct RGBA8 ByteBuffer in place without copying its pixel data.
+///
+/// Returns 0 on success, -1 for invalid dimensions/stride/data, and -2 when the
+/// supplied object is not a usable direct ByteBuffer.
+#[no_mangle]
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposure(
+    mut env: JNIEnv,
+    _class: JClass,
+    buffer: JByteBuffer,
+    width: jint,
+    height: jint,
+    row_stride: jint,
+    exposure: jfloat,
+) -> jint {
+    if width <= 0 || height <= 0 || row_stride <= 0 {
         return -1;
     }
-    let pixels = std::slice::from_raw_parts_mut(data, data_len);
-    match apply_exposure_rgba8_strided(pixels, width, height, row_stride, exposure) {
+
+    let address = match env.get_direct_buffer_address(&buffer) {
+        Ok(address) if !address.is_null() => address,
+        _ => return -2,
+    };
+    let capacity = match env.get_direct_buffer_capacity(&buffer) {
+        Ok(capacity) => capacity,
+        Err(_) => return -2,
+    };
+
+    // The address and capacity are provided by the JVM for this direct buffer.
+    // The caller must not access the buffer concurrently during this call.
+    let pixels = unsafe { std::slice::from_raw_parts_mut(address, capacity) };
+    match apply_exposure_rgba8_strided(
+        pixels,
+        width as u32,
+        height as u32,
+        row_stride as usize,
+        exposure,
+    ) {
         Ok(()) => 0,
         Err(_) => -1,
     }
