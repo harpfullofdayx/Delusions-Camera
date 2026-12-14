@@ -16,6 +16,12 @@ This is a real GPU texture/compute prototype, but not a zero-copy camera pipelin
 
 The debug APK includes a separate launcher entry named Rust GPU Prototype. It can compare synthetic test pixels or process a selected real photo. The photo path is intentionally capped at a 1536 px longest edge to keep the first end-to-end comparison within a conservative memory budget. It applies the same nominal 1.5x exposure on both paths; the GPU applies two resident texture passes (1.25x and 1.2x). Timings are exploratory single-run measurements, not performance claims: they need warm-up, repeated trials and thermal normalization before conclusions.
 
+## HardwareBuffer import probe
+
+The debug prototype now includes a separate HardwareBuffer interop probe. It allocates a small RGBA_8888 Android HardwareBuffer with GPU sampled-image and color-output usage, imports it as an EGLImage through AndroidX Graphics Core, binds that EGLImage to a GLES texture, runs a compute shader that writes a known color, and reads one pixel back to validate the resource path.
+
+This validates the Android HardwareBuffer -> EGLImage -> GLES texture bridge on devices exposing the required EGL extensions. It is intentionally a standalone GPU-generated test: it does not yet import CameraX ImageProxy buffers, map CPU image planes, or establish a zero-copy camera-to-photo pipeline. The selected-photo benchmark remains the separate CPU-upload/GPU-texture comparison.
+
 ## Next milestones
 
 1. Add repeated warm-up and benchmark runs, report median and percentile latency, and include peak-memory measurements.
