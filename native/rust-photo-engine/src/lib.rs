@@ -45,7 +45,8 @@ fn validate(
 
 fn expose_rows(rows: &mut [u8], row_bytes: usize, stride: usize, exposure: f32) {
     for row in rows.chunks_mut(stride) {
-        for px in row[..row_bytes].chunks_exact_mut(4) {
+        let (rgba_pixels, _) = row[..row_bytes].as_chunks_mut::<4>();
+        for px in rgba_pixels {
             px[0] = (px[0] as f32 * exposure).round().clamp(0.0, 255.0) as u8;
             px[1] = (px[1] as f32 * exposure).round().clamp(0.0, 255.0) as u8;
             px[2] = (px[2] as f32 * exposure).round().clamp(0.0, 255.0) as u8;
