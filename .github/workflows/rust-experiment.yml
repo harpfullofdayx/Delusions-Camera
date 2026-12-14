@@ -74,7 +74,8 @@ jobs:
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --locked
       - name: Build arm64-v8a library
-        run: cargo ndk -t arm64-v8a -o build/android/jniLibs build --release --manifest-path native/rust-photo-engine/Cargo.toml
+        working-directory: native/rust-photo-engine
+        run: cargo ndk -t arm64-v8a -o ../../build/android/jniLibs build --release
       - name: Upload native library
         uses: actions/upload-artifact@v4
         with:
