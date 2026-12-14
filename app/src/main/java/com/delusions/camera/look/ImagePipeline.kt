@@ -1352,7 +1352,7 @@ object ImagePipeline {
         }
         val sharpenStarted = System.nanoTime()
         val sharpenCpuStarted = if (deepProfiling) DebugLog.threadCpuTimeNanos() else 0L
-        if(p.sharpness>0f) sharpen(bitmap,p.sharpness)
+        if (p.sharpness > 0f) BitmapSharpen.apply(bitmap, p.sharpness)
         val sharpenNanos = System.nanoTime() - sharpenStarted
         if (deepProfiling) {
             val sharpenCpuNanos = (DebugLog.threadCpuTimeNanos() - sharpenCpuStarted).coerceAtLeast(0L)
@@ -1360,61 +1360,6 @@ object ImagePipeline {
             DebugLog.perf("LOOK_DEEP", "POST LOOK=${look.name} · Sharpen=${sharpenNanos / 1_000_000}ms · SharpenCPU=${sharpenCpuNanos / 1_000_000}ms · Total=${(System.nanoTime() - pipelineStarted) / 1_000_000}ms · ${DebugLog.formatRuntimeDelta(deepRuntimeStart!!, runtimeAfterSharpen)}")
         }
         return true
-    }
-    private fun sharpen(b: Bitmap, amount: Float) {
-        val w = b.width
-        val h = b.height
-        if (w < 3 || h < 3) return
-
-        // Process overlapping row tiles. The previous tile's final source row is retained
-        // before writing, so sharpening never samples pixels that were already sharpened.
-        val blockRows = 32
-        val rowsCapacity = minOf(blockRows, h - 2)
-        val source = IntArray(w * (rowsCapacity + 2))
-        val output = IntArray(w * rowsCapacity)
-        val strength = amount.coerceIn(0f, 1f) * 0.8f
-        var previousOriginalRow: IntArray? = null
-        var top = 1
-
-        while (top < h - 1) {
-            val rows = minOf(rowsCapacity, h - 1 - top)
-            b.getPixels(source, 0, w, 0, top - 1, w, rows + 2)
-            previousOriginalRow?.let { System.arraycopy(it, 0, source, 0, w) }
-
-            for (localY in 0 until rows) {
-                val row = (localY + 1) * w
-                val outRow = localY * w
-                System.arraycopy(source, row, output, outRow, w)
-                for (x in 1 until w - 1) {
-                    val i = row + x
-                    val center = source[i]
-                    val left = source[i - 1]
-                    val right = source[i + 1]
-                    val up = source[i - w]
-                    val down = source[i + w]
-
-                    val cr = (center shr 16) and 255
-                    val cg = (center shr 8) and 255
-                    val cb = center and 255
-                    val nr = (((left shr 16) and 255) + ((right shr 16) and 255) +
-                        ((up shr 16) and 255) + ((down shr 16) and 255)) / 4f
-                    val ng = (((left shr 8) and 255) + ((right shr 8) and 255) +
-                        ((up shr 8) and 255) + ((down shr 8) and 255)) / 4f
-                    val nb = ((left and 255) + (right and 255) + (up and 255) + (down and 255)) / 4f
-                    val red = (cr + (cr - nr) * strength).toInt().coerceIn(0, 255)
-                    val green = (cg + (cg - ng) * strength).toInt().coerceIn(0, 255)
-                    val blue = (cb + (cb - nb) * strength).toInt().coerceIn(0, 255)
-                    output[outRow + x] = (center and -0x1000000) or (red shl 16) or (green shl 8) or blue
-                }
-            }
-
-            if (top + rows < h - 1) {
-                val halo = previousOriginalRow ?: IntArray(w).also { previousOriginalRow = it }
-                System.arraycopy(source, rows * w, halo, 0, w)
-            }
-            b.setPixels(output, 0, w, 0, top, w, rows)
-            top += rows
-        }
     }
     private fun brightAt(src: IntArray, width: Int, height: Int, x: Int, y: Int): Float { val q=src[y.coerceIn(0,height-1)*width+x.coerceIn(0,width-1)]; val lum=(0.2126f*((q shr 16) and 255)+0.7152f*((q shr 8) and 255)+0.0722f*(q and 255))/255f; return (lum-0.72f).coerceAtLeast(0f) }
     private fun brightLuma(c:Int):Float { val q=.2126f*((c shr 16) and 255)/255f+.7152f*((c shr 8) and 255)/255f+.0722f*(c and 255)/255f; return (q-.62f).coerceAtLeast(0f) }
