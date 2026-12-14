@@ -24,6 +24,7 @@ class RustGpuPrototypeActivity : Activity() {
     private var selectedPhoto: Uri? = null
     private lateinit var chooseButton: Button
     private lateinit var runButton: Button
+    private lateinit var hardwareBufferButton: Button
     private lateinit var output: TextView
     private lateinit var cpuImage: ImageView
     private lateinit var gpuImage: ImageView
@@ -46,6 +47,22 @@ class RustGpuPrototypeActivity : Activity() {
             isEnabled = false
             setOnClickListener { processSelectedPhoto() }
         }
+        hardwareBufferButton = Button(this).apply {
+            text = "RUN HARDWAREBUFFER EGL IMPORT PROBE"
+            setOnClickListener {
+                isEnabled = false
+                output.text = "Allocating HardwareBuffer and importing it as EGLImage..."
+                worker.execute {
+                    val result = runCatching { HardwareBufferInteropProbe.run() }
+                    runOnUiThread {
+                        isEnabled = true
+                        output.text = result.getOrElse { error ->
+                            "HARDWAREBUFFER PROBE FAILED: ${error.javaClass.simpleName}: ${error.message}"
+                        }
+                    }
+                }
+            }
+        }
         output = TextView(this).apply {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -58,6 +75,7 @@ class RustGpuPrototypeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(chooseButton, matchWrap())
             addView(runButton, matchWrap())
+            addView(hardwareBufferButton, matchWrap())
             addView(output, matchWrap())
             addView(TextView(this@RustGpuPrototypeActivity).apply { text = "RUST CPU OUTPUT"; textSize = 12f; setPadding(16, 12, 16, 4) }, matchWrap())
             addView(cpuImage, matchWrap())
