@@ -1,48 +1,40 @@
 # DELUSIONS Rust / GPU Texture Experiment
 
-Status: isolated research branch. The Rust JNI bridge is compiled and packaged in a CI smoke-test APK on this branch only. It is not called by the production camera or photo pipeline.
+Status: isolated prototype branch. This milestone combines a parallel native CPU reference path with an OpenGL ES 3.1 compute-texture path. Nothing is connected to the production camera or photo saver.
 
-## Current baseline
+## Prototype architecture
 
-The existing Android photo pipeline decodes JPEG into mutable `ARGB_8888` Bitmap objects, renders AGSL through `GpuLookRenderer`, reads the GPU result back into a mutable Bitmap, then encodes it with `Bitmap.compress()`. The current photo processor has a 16 MP safety cap.
+- Rust JNI CPU path: checked RGBA8 direct-buffer processing, row-strided images, parallel row tiles, no intermediate Rust-owned image copy.
+- GLES 3.1 GPU path: Kotlin creates an EGL context and an RGBA8 2D texture. Source pixels are uploaded once; multiple compute passes operate on the same resident texture; readback is explicit.
+- Android instrumentation: compares Rust tiled CPU output with GPU compute output and logs elapsed times for a 512x512 RGBA8 image.
+- CI builds the ARM64 Rust shared library, packages debug and instrumentation APKs, and runs Rust tests, formatting and Clippy.
 
-## Experiment goals
+## Important boundaries
 
-1. Measure the cost of the current Bitmap -> AGSL -> Bitmap readback path.
-2. Establish a native Rust RGBA8 buffer API with checked dimensions and reusable caller-owned memory.
-3. Prototype Android interop without changing CameraX, Compose, or the stable photo saver.
-4. Evaluate GPU-resident processing and Android `AHardwareBuffer` interoperability separately from CPU pixel buffers.
-5. Only then decide whether a tiled CPU path, GPU texture path, or hybrid path is worthwhile.
+This is a real GPU texture/compute prototype, but not a zero-copy camera pipeline. Initial upload and final readback still move pixels between CPU and GPU. It uses GLES 3.1 compute shaders, not AGSL; it does not yet import CameraX buffers or Android HardwareBuffer resources. The GPU path is implemented with Kotlin Android graphics APIs while Rust owns the CPU reference engine and JNI buffer processing. This separation is intentional for the first comparable prototype.
 
-## JNI prototype
+The instrumentation test is compiled by CI but requires an Android device with GLES 3.1 to execute. Timing is exploratory, not a performance claim: CPU timing measures one tiled exposure pass; GPU timing includes upload and two compute passes but excludes readback.
 
-- Kotlin entry point: `NativePhotoEngine`.
-- Native library name: `delusions_photo_engine`.
-- JNI accepts a writable direct `ByteBuffer` and processes RGBA8 pixels in place.
-- The JNI bridge obtains the direct buffer address and capacity from the JVM; it does not copy pixel data into a Rust-owned Vec.
-- The caller must keep exclusive access to the direct buffer during the native call.
-- CI builds the `arm64-v8a` shared library, packages it into a debug APK, and uploads that APK as a smoke-test artifact.
+## Next milestones
 
-This is a CPU direct-buffer prototype, not a GPU texture implementation. It does not yet prove that the full camera pipeline can avoid Bitmap allocations or GPU readbacks.
+1. Keep intermediate GPU effects resident in one texture and avoid readback between passes.
+2. Keep CPU processing row-tiled and parallel with caller-owned direct buffers.
+3. Add a fair benchmark with warm-up, repeated runs, upload, compute, readback and peak-memory measurements.
+4. Evaluate Android HardwareBuffer import/export so camera or decoder surfaces can become GPU resources without CPU staging copies.
+5. Add tiled/streaming image decode and JPEG output; do not raise the production 16 MP cap before memory and image-parity validation.
+6. Compare visual output, latency, peak memory, thermal behavior and failure handling against the existing DELUSIONS pipeline.
 
-## Important distinction
+## Build and test
 
-Rust does not itself create or accelerate a GPU texture. Rust owns native CPU-side logic and can call Android NDK / graphics APIs through FFI. GPU work still runs on the GPU through a graphics API or Android rendering stack. AGSL remains an Android-side shader technology unless a separate shader backend is introduced.
-
-## Planned stages
-
-- [x] Add dependency-free Rust RGBA8 processing core and stride-aware tests.
-- [x] Build an Android `arm64-v8a` shared library with cargo-ndk.
-- [x] Add a Kotlin/JNI direct-buffer smoke-test API.
-- [ ] Verify JNI symbol binding and direct-buffer mutation on a real Android device.
-- [ ] Benchmark direct native-buffer access against Kotlin Bitmap processing.
-- [ ] Prototype GPU resource import / export using supported Android graphics APIs.
-- [ ] Measure copies, peak memory, latency, and thermal behavior on a real device.
-- [ ] Evaluate streaming JPEG output before attempting 24–50 MP photo processing.
+- Rust tests: cargo test --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
+- Rust formatting: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
+- Rust lint: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
+- Android compile: :app:assembleDebug :app:assembleDebugAndroidTest
+- Device test: run PhotoEnginePrototypeTest on an Android device with GLES 3.1 support.
 
 ## Safety constraints
 
-- Do not change `main` or the production branch.
-- Do not raise the 16 MP production limit in this experiment.
-- Do not replace the current photo pipeline until parity, memory, and failure-path tests pass.
+- Do not change main or production branches.
+- Do not raise the production 16 MP limit.
+- Do not connect this path to normal camera capture until parity, memory, performance and failure-path tests pass.
 - Keep the experiment isolated and removable.
