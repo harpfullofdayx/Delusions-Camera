@@ -3,19 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
-
 android {
     namespace = "com.delusions.camera"
     compileSdk = 35
-
     defaultConfig {
         applicationId = "com.delusions.camera"
         minSdk = 26
         targetSdk = 35
         versionCode = 76
         versionName = "0.25.4"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-
     signingConfigs {
         create("persistent") {
             val keystorePath = System.getenv("DELUSIONS_KEYSTORE_PATH")
@@ -40,18 +38,13 @@ android {
             if (persistentKeyConfigured) signingConfig = signingConfigs.getByName("persistent")
         }
     }
-
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
 }
-
 dependencies {
     val camerax = "1.4.2"
     implementation("androidx.core:core-ktx:1.15.0")
@@ -72,4 +65,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
