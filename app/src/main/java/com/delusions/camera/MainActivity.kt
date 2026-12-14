@@ -592,9 +592,18 @@ private fun DelusionsApp() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     ToolButton("LOOKS", Icons.Default.AutoAwesome, showLooks, if (PreviewEffects.isSupported) ({ showLooks = true; showColorMixer = false; showImageControls = false; showProfiles = false }) else null, Modifier.weight(1f))
-                    ToolButton("CONTROL", Icons.Default.Tune, showImageControls, { showImageControls = true; showLooks = false; showColorMixer = false; showProfiles = false }, Modifier.weight(1f))
-                    ToolButton("COLOR", Icons.Default.Palette, showColorMixer, { showColorMixer = true; showLooks = false; showImageControls = false; showProfiles = false }, Modifier.weight(1f))
-                    ToolButton("PRESETS", Icons.Default.Layers, showProfiles, { showProfiles = true; showLooks = false; showImageControls = false; showColorMixer = false }, Modifier.weight(1f))
+                    ToolButton("CONTROL", Icons.Default.Tune, showImageControls, if (PreviewEffects.isSupported) ({ showImageControls = true; showLooks = false; showColorMixer = false; showProfiles = false }) else null, Modifier.weight(1f))
+                    ToolButton("COLOR", Icons.Default.Palette, showColorMixer, if (PreviewEffects.isSupported) ({ showColorMixer = true; showLooks = false; showImageControls = false; showProfiles = false }) else null, Modifier.weight(1f))
+                    ToolButton("PRESETS", Icons.Default.Layers, showProfiles, if (PreviewEffects.isSupported) ({ showProfiles = true; showLooks = false; showImageControls = false; showColorMixer = false }) else null, Modifier.weight(1f))
+                }
+                if (!PreviewEffects.isSupported) {
+                    Text(
+                        "LIVE EFFECT PREVIEW REQUIRES ANDROID 13+",
+                        color = Muted,
+                        fontSize = 9.sp,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    )
                 }
 
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
