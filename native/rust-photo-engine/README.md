@@ -13,7 +13,7 @@ Status: isolated prototype branch. This milestone combines a parallel native CPU
 
 This is a real GPU texture/compute prototype, but not a zero-copy camera pipeline. Initial upload and final readback still move pixels between CPU and GPU. It uses GLES 3.1 compute shaders, not AGSL; it does not yet import CameraX buffers or Android HardwareBuffer resources. The GPU path is implemented with Kotlin Android graphics APIs while Rust owns the CPU reference engine and JNI buffer processing. This separation is intentional for the first comparable prototype.
 
-The debug APK includes a separate launcher entry named Rust GPU Prototype. It runs a synthetic 1024x1024 comparison of Kotlin CPU, Rust tiled CPU and GLES compute, with upload, compute and readback timings separated. The instrumentation test is also compiled by CI and requires an Android device with GLES 3.1 to execute. Timing is exploratory, not a performance claim: CPU timing measures one tiled exposure pass; GPU timing includes upload and two compute passes but excludes readback.
+The debug APK includes a separate launcher entry named Rust GPU Prototype. It runs a synthetic 1024x1024 comparison of Kotlin CPU, Rust tiled CPU and GLES compute, with upload, compute and readback timings separated. A separate instrumentation test source is retained for deeper automated device testing, but the fast CI artifact currently builds the standalone debug app. Timing is exploratory, not a performance claim: CPU timing measures one tiled exposure pass; GPU timing includes upload and two compute passes but excludes readback.
 
 ## Next milestones
 
@@ -30,7 +30,7 @@ The debug APK includes a separate launcher entry named Rust GPU Prototype. It ru
 - Rust formatting: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
 - Rust lint: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
 - Android compile: :app:assembleDebug
-- Device test: run PhotoEnginePrototypeTest on an Android device with GLES 3.1 support.
+- Device test: install the debug APK, open the separate Rust GPU Prototype launcher entry, and tap RUN CPU / GPU COMPARISON on a GLES 3.1 device.
 
 ## Safety constraints
 
