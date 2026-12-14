@@ -9,8 +9,10 @@ import androidx.annotation.RequiresApi
 import com.delusions.camera.look.Look
 import com.delusions.camera.look.LookTables
 import com.delusions.camera.look.ImageAdjustments
+import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.monitor.FalseColor
 import java.util.Locale
+import java.util.WeakHashMap
 
 /**
  * Live-preview post effect (Look or False Color) applied to the PreviewView as a GPU RenderEffect.
@@ -20,6 +22,11 @@ import java.util.Locale
  */
 object PreviewEffects {
     private const val TAG = "DELUSIONS_PreviewFX"
+    private val resizeListeners = WeakHashMap<View, View.OnLayoutChangeListener>()
+
+    private fun removeResizeListener(view: View) {
+        resizeListeners.remove(view)?.let(view::removeOnLayoutChangeListener)
+    }
 
     @Volatile
     var lastError: String? = null
@@ -31,10 +38,12 @@ object PreviewEffects {
     fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT): Boolean {
         if (look == Look.NONE && !falseColor && adjustments.isDefault) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
+            removeResizeListener(view)
             lastError = null
             return true
         }
         if (!isSupported) {
+            removeResizeListener(view)
             lastError = "Android API ${Build.VERSION.SDK_INT}; AGSL needs API 33+"
             Log.e(TAG, lastError!!)
             return false
@@ -45,9 +54,31 @@ object PreviewEffects {
                 "api=${Build.VERSION.SDK_INT}; hardwareAccelerated=${view.isHardwareAccelerated}; " +
                 "attached=${view.isAttachedToWindow}")
             val shader = RuntimeShader(source)
-            shader.setFloatUniform("resolution", view.width.coerceAtLeast(1).toFloat(), view.height.coerceAtLeast(1).toFloat())
+            val width = view.width.coerceAtLeast(1).toFloat()
+            val height = view.height.coerceAtLeast(1).toFloat()
+            shader.setFloatUniform("resolution", width, height)
             if (source.contains("uniform float spatialScale;")) shader.setFloatUniform("spatialScale", 1f)
-            val effect = RenderEffect.createRuntimeShaderEffect(shader, "sourceImage")
+            val lookEffect = RenderEffect.createRuntimeShaderEffect(shader, "sourceImage")
+            val activeShaders = mutableListOf(shader)
+            val effect = if (adjustments.sharpness > 0f) {
+                val sharpen = RuntimeShader(GpuLookRenderer.sharpenShader(adjustments.sharpness))
+                sharpen.setFloatUniform("resolution", width, height)
+                activeShaders.add(sharpen)
+                val sharpenEffect = RenderEffect.createRuntimeShaderEffect(sharpen, "sourceImage")
+                RenderEffect.createChainEffect(sharpenEffect, lookEffect)
+            } else {
+                lookEffect
+            }
+            removeResizeListener(view)
+            val resizeListener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+                val newWidth = (right - left).coerceAtLeast(1).toFloat()
+                val newHeight = (bottom - top).coerceAtLeast(1).toFloat()
+                activeShaders.forEach { active ->
+                    active.setFloatUniform("resolution", newWidth, newHeight)
+                }
+            }
+            resizeListeners[view] = resizeListener
+            view.addOnLayoutChangeListener(resizeListener)
             view.setRenderEffect(effect)
             lastError = null
             Log.i(TAG, "RenderEffect applied successfully")
@@ -112,7 +143,7 @@ internal object PreviewShaders {
             Look.SCAR_TISSUE -> sb.append("  half4 n = sourceImage.eval(fragCoord + float2(0.0, -4.0)); half4 s = sourceImage.eval(fragCoord + float2(0.0, 4.0)); half4 e = sourceImage.eval(fragCoord + float2(4.0, 0.0)); half4 w = sourceImage.eval(fragCoord + float2(-4.0, 0.0)); float scarLum = dot(c.rgb, float3(0.299, 0.587, 0.114)); float ln = dot(float3(n.rgb), float3(0.299, 0.587, 0.114)); float ls = dot(float3(s.rgb), float3(0.299, 0.587, 0.114)); float le = dot(float3(e.rgb), float3(0.299, 0.587, 0.114)); float lw = dot(float3(w.rgb), float3(0.299, 0.587, 0.114)); float ridge = abs(ln - ls) + abs(le - lw); float scar = smoothstep(0.06, 0.42, ridge); float3 dark = float3(0.012, 0.008, 0.018); float3 tissue = float3(0.32, 0.075, 0.095); float3 ash = float3(0.82, 0.69, 0.57); float3 base = mix(dark, tissue, smoothstep(0.08, 0.58, scarLum)); base = mix(base, ash, smoothstep(0.62, 0.95, scarLum)); o = mix(base, dark, scar * 0.85); o += ash * smoothstep(0.28, 0.65, ridge) * 0.22;\n")
             Look.NEGATIVE -> sb.append("  o = 1.0 - c.rgb;\n")
             Look.GREY -> sb.append("  o = float3(l);\n")
-            Look.RED -> sb.append("  o = float3(l, 0.0, 0.0);\n")
+            Look.RED -> sb.append("  o = float3(c.r, 0.0, 0.0);\n")
             Look.THERMAL -> {
                 val s = LookTables.THERMAL_STOPS
                 for (i in 0 until s.size - 1) {
@@ -256,12 +287,12 @@ internal object PreviewShaders {
     private fun appendAdjustments(sb: StringBuilder, p: ImageAdjustments) {
         val exposure = String.format(Locale.US, "%.5f", Math.pow(2.0, p.exposure.toDouble()).toFloat())
         fun f(v: Float) = String.format(Locale.US, "%.5f", v)
+        sb.append("  float adjustmentLum = dot(o, float3(0.2126, 0.7152, 0.0722));\n")
         sb.append("  o = (o * ${exposure} - 0.5) * ${f(p.contrast)} + 0.5;\n")
         sb.append("  float gray = dot(o, float3(0.2126, 0.7152, 0.0722));\n")
         sb.append("  o = mix(float3(gray), o, ${f(p.saturation)});\n")
-        sb.append("  o += float3(${f(p.temperature * 0.075f - p.tint * 0.025f)}, ${f(p.tint * 0.055f)}, ${f(-p.temperature * 0.075f + p.tint * 0.025f)});\n")
-        sb.append("  float lum = dot(o, float3(0.2126, 0.7152, 0.0722));\n")
-        sb.append("  o += ${f(p.shadows)} * (1.0 - lum) * 0.22 + ${f(p.highlights)} * lum * 0.18;\n")
+        sb.append("  o += float3(${f(p.temperature * 0.075f + p.tint * 0.03f)}, ${f(p.tint * 0.055f)}, ${f(-p.temperature * 0.075f + p.tint * 0.025f)});\n")
+        sb.append("  o += ${f(p.shadows)} * (1.0 - adjustmentLum) * 0.22 + ${f(p.highlights)} * adjustmentLum * 0.18;\n")
         if (p.vignette > 0f) {
             sb.append("  float2 vignetteUV = fragCoord / max(resolution - float2(1.0), float2(1.0)); float2 vignetteDelta = (vignetteUV - 0.5) * 2.0; float vignetteFactor = clamp(1.0 - ${f(p.vignette * 0.58f)} * clamp(dot(vignetteDelta, vignetteDelta), 0.0, 2.0), 0.25, 1.0); o *= vignetteFactor;\n")
         }
