@@ -1,22 +1,48 @@
 //! Experimental native pixel-buffer core for DELUSIONS.
 //! JNI operates on caller-owned direct ByteBuffers; tiled processing uses scoped native threads.
+
 use jni::objects::{JByteBuffer, JClass};
 use jni::sys::{jfloat, jint};
 use jni::JNIEnv;
 
 pub fn rgba8_len(width: u32, height: u32) -> Option<usize> {
-    if width == 0 || height == 0 { return None; }
-    (width as usize).checked_mul(height as usize)?.checked_mul(4)
+    if width == 0 || height == 0 {
+        return None;
+    }
+    (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)
 }
-fn validate(pixels: &[u8], width: u32, height: u32, stride: usize, exposure: f32) -> Result<(usize, usize), &'static str> {
-    if width == 0 || height == 0 { return Err("zero dimensions"); }
-    let row = (width as usize).checked_mul(4).ok_or("dimension overflow")?;
-    if stride < row { return Err("stride smaller than RGBA row"); }
-    let len = stride.checked_mul(height as usize - 1).and_then(|v| v.checked_add(row)).ok_or("dimension overflow")?;
-    if pixels.len() < len { return Err("buffer too small"); }
-    if !exposure.is_finite() || exposure < 0.0 { return Err("invalid exposure"); }
+
+fn validate(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    exposure: f32,
+) -> Result<(usize, usize), &'static str> {
+    if width == 0 || height == 0 {
+        return Err("zero dimensions");
+    }
+    let row = (width as usize)
+        .checked_mul(4)
+        .ok_or("dimension overflow")?;
+    if stride < row {
+        return Err("stride smaller than RGBA row");
+    }
+    let len = stride
+        .checked_mul(height as usize - 1)
+        .and_then(|v| v.checked_add(row))
+        .ok_or("dimension overflow")?;
+    if pixels.len() < len {
+        return Err("buffer too small");
+    }
+    if !exposure.is_finite() || exposure < 0.0 {
+        return Err("invalid exposure");
+    }
     Ok((row, len))
 }
+
 fn expose_rows(rows: &mut [u8], row_bytes: usize, stride: usize, exposure: f32) {
     for row in rows.chunks_mut(stride) {
         for px in row[..row_bytes].chunks_exact_mut(4) {
@@ -26,18 +52,45 @@ fn expose_rows(rows: &mut [u8], row_bytes: usize, stride: usize, exposure: f32) 
         }
     }
 }
-pub fn apply_exposure_rgba8_strided(pixels: &mut [u8], width: u32, height: u32, stride: usize, exposure: f32) -> Result<(), &'static str> {
+
+pub fn apply_exposure_rgba8_strided(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    exposure: f32,
+) -> Result<(), &'static str> {
     let (row, len) = validate(pixels, width, height, stride, exposure)?;
     expose_rows(&mut pixels[..len], row, stride, exposure);
     Ok(())
 }
-pub fn apply_exposure_rgba8_tiled(pixels: &mut [u8], width: u32, height: u32, stride: usize, exposure: f32, requested_threads: usize) -> Result<(), &'static str> {
+
+pub fn apply_exposure_rgba8_tiled(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+    exposure: f32,
+    requested_threads: usize,
+) -> Result<(), &'static str> {
     let (row, len) = validate(pixels, width, height, stride, exposure)?;
-    let requested = if requested_threads == 0 { std::thread::available_parallelism().map(usize::from).unwrap_or(1) } else { requested_threads };
+    let requested = if requested_threads == 0 {
+        std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+    } else {
+        requested_threads
+    };
     let workers = requested.max(1).min(height as usize);
-    if workers == 1 { expose_rows(&mut pixels[..len], row, stride, exposure); return Ok(()); }
+    if workers == 1 {
+        expose_rows(&mut pixels[..len], row, stride, exposure);
+        return Ok(());
+    }
+
     let rows_per_worker = (height as usize).div_ceil(workers);
-    let chunk_bytes = stride.checked_mul(rows_per_worker).ok_or("tile overflow")?;
+    let chunk_bytes = stride
+        .checked_mul(rows_per_worker)
+        .ok_or("tile overflow")?;
     std::thread::scope(|scope| {
         for chunk in pixels[..len].chunks_mut(chunk_bytes) {
             scope.spawn(move || expose_rows(chunk, row, stride, exposure));
@@ -45,54 +98,137 @@ pub fn apply_exposure_rgba8_tiled(pixels: &mut [u8], width: u32, height: u32, st
     });
     Ok(())
 }
+
 #[no_mangle]
-pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeVersion(_env: JNIEnv, _class: JClass) -> jint { 2 }
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeVersion(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jint {
+    2
+}
+
 #[no_mangle]
-pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposure(env: JNIEnv, _class: JClass, buffer: JByteBuffer, width: jint, height: jint, stride: jint, exposure: jfloat) -> jint {
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposure(
+    env: JNIEnv,
+    _class: JClass,
+    buffer: JByteBuffer,
+    width: jint,
+    height: jint,
+    stride: jint,
+    exposure: jfloat,
+) -> jint {
     process(env, buffer, width, height, stride, exposure, 1)
 }
+
 #[no_mangle]
-pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposureTiled(env: JNIEnv, _class: JClass, buffer: JByteBuffer, width: jint, height: jint, stride: jint, exposure: jfloat, threads: jint) -> jint {
-    if threads < 0 { return -1; }
-    process(env, buffer, width, height, stride, exposure, threads as usize)
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyExposureTiled(
+    env: JNIEnv,
+    _class: JClass,
+    buffer: JByteBuffer,
+    width: jint,
+    height: jint,
+    stride: jint,
+    exposure: jfloat,
+    threads: jint,
+) -> jint {
+    if threads < 0 {
+        return -1;
+    }
+    process(
+        env,
+        buffer,
+        width,
+        height,
+        stride,
+        exposure,
+        threads as usize,
+    )
 }
-fn process(env: JNIEnv, buffer: JByteBuffer, width: jint, height: jint, stride: jint, exposure: jfloat, threads: usize) -> jint {
-    if width <= 0 || height <= 0 || stride <= 0 { return -1; }
-    let address = match env.get_direct_buffer_address(&buffer) { Ok(p) if !p.is_null() => p, _ => return -2 };
-    let capacity = match env.get_direct_buffer_capacity(&buffer) { Ok(n) => n, Err(_) => return -2 };
+
+fn process(
+    env: JNIEnv,
+    buffer: JByteBuffer,
+    width: jint,
+    height: jint,
+    stride: jint,
+    exposure: jfloat,
+    threads: usize,
+) -> jint {
+    if width <= 0 || height <= 0 || stride <= 0 {
+        return -1;
+    }
+    let address = match env.get_direct_buffer_address(&buffer) {
+        Ok(p) if !p.is_null() => p,
+        _ => return -2,
+    };
+    let capacity = match env.get_direct_buffer_capacity(&buffer) {
+        Ok(n) => n,
+        Err(_) => return -2,
+    };
     let pixels = unsafe { std::slice::from_raw_parts_mut(address, capacity) };
     let result = if threads == 1 {
-        apply_exposure_rgba8_strided(pixels, width as u32, height as u32, stride as usize, exposure)
+        apply_exposure_rgba8_strided(
+            pixels,
+            width as u32,
+            height as u32,
+            stride as usize,
+            exposure,
+        )
     } else {
-        apply_exposure_rgba8_tiled(pixels, width as u32, height as u32, stride as usize, exposure, threads)
+        apply_exposure_rgba8_tiled(
+            pixels,
+            width as u32,
+            height as u32,
+            stride as usize,
+            exposure,
+            threads,
+        )
     };
-    if result.is_ok() { 0 } else { -1 }
+    if result.is_ok() {
+        0
+    } else {
+        -1
+    }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn exposure_preserves_alpha() {
+
+    #[test]
+    fn exposure_preserves_alpha() {
         let mut p = [100, 80, 40, 77, 20, 40, 60, 99];
         apply_exposure_rgba8_strided(&mut p, 2, 1, 8, 2.0).unwrap();
         assert_eq!(p, [200, 160, 80, 77, 40, 80, 120, 99]);
     }
-    #[test] fn tiled_matches_serial() {
+
+    #[test]
+    fn tiled_matches_serial() {
         let mut a = vec![0u8; 17 * 13 * 4];
-        for (i, v) in a.iter_mut().enumerate() { *v = (i % 251) as u8; }
+        for (i, v) in a.iter_mut().enumerate() {
+            *v = (i % 251) as u8;
+        }
         let mut b = a.clone();
         apply_exposure_rgba8_tiled(&mut b, 13, 17, 52, 1.37, 4).unwrap();
         apply_exposure_rgba8_strided(&mut a, 13, 17, 52, 1.37).unwrap();
         assert_eq!(a, b);
     }
-    #[test] fn rejects_bad_stride_and_exposure() {
+
+    #[test]
+    fn rejects_bad_stride_and_exposure() {
         let mut p = [0u8; 8];
         assert!(apply_exposure_rgba8_strided(&mut p, 2, 1, 7, 1.0).is_err());
         assert!(apply_exposure_rgba8_strided(&mut p, 1, 1, 4, f32::NAN).is_err());
     }
-    #[test] fn strided_rows_preserve_padding() {
-        let mut p = [10,20,30,40,50,60,70,80,201,202,203,204,1,2,3,4,5,6,7,8,205,206,207,208];
+
+    #[test]
+    fn strided_rows_preserve_padding() {
+        let mut p = [
+            10, 20, 30, 40, 50, 60, 70, 80, 201, 202, 203, 204, 1, 2, 3, 4, 5, 6, 7, 8, 205, 206,
+            207, 208,
+        ];
         apply_exposure_rgba8_strided(&mut p, 2, 2, 12, 2.0).unwrap();
-        assert_eq!(&p[8..12], &[201,202,203,204]);
-        assert_eq!(&p[20..24], &[205,206,207,208]);
+        assert_eq!(&p[8..12], &[201, 202, 203, 204]);
+        assert_eq!(&p[20..24], &[205, 206, 207, 208]);
     }
 }
