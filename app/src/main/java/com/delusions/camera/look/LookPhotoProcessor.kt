@@ -16,7 +16,7 @@ import com.delusions.camera.preview.PreviewShaders
  * processing, so the output is upright even when EXIF is removed later.
  */
 object LookPhotoProcessor {
-    private const val MAX_PIXELS = 48_000_000L
+    private const val MAX_PIXELS = 16_000_000L
     private const val JPEG_QUALITY = 95
 
     private val DATE_TAGS = arrayOf(
@@ -60,7 +60,11 @@ object LookPhotoProcessor {
             if (threadProfiling) DebugLog.perf("THREADS", "Stage=BOUNDS_SCAN · ThreadCPU=${(DebugLog.threadCpuTimeNanos() - boundsCpuStarted).coerceAtLeast(0L) / 1_000_000}ms")
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false
             onProgress?.invoke("DECODING", 0.08f)
-            if (bounds.outWidth.toLong() * bounds.outHeight.toLong() > MAX_PIXELS) return false
+            val inputPixels = bounds.outWidth.toLong() * bounds.outHeight.toLong()
+            if (inputPixels > MAX_PIXELS) {
+                DebugLog.error("PROCESSING", "Image exceeds safe processing limit · Pixels=$inputPixels · Limit=$MAX_PIXELS")
+                return false
+            }
 
             val decodeStarted = System.nanoTime()
             val decodeCpuStarted = if (threadProfiling) DebugLog.threadCpuTimeNanos() else 0L
