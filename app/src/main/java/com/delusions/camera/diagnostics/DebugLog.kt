@@ -120,12 +120,10 @@ object DebugLog {
         }
     }
 
-    // Captured once per process. Only non-unique device class and OS information is included.
+    // Diagnostics intentionally omit manufacturer and model to reduce device fingerprinting.
     private val deviceProfile: String by lazy {
-        val manufacturer = Build.MANUFACTURER.orEmpty().trim().ifBlank { "Unknown" }
-        val model = Build.MODEL.orEmpty().trim().ifBlank { "Unknown" }
         val android = Build.VERSION.RELEASE.orEmpty().ifBlank { "Unknown" }
-        "Device=$manufacturer $model · Android=$android · API=${Build.VERSION.SDK_INT}"
+        "Platform=Android · Version=$android · API=${Build.VERSION.SDK_INT}"
     }
 
     private val uriPattern = Regex("""(?i)\b[a-z][a-z0-9+.-]*://[^\s)\]}>,;]+""")
@@ -339,7 +337,7 @@ object DebugLog {
             header.appendLine("Entries: ${totalEntries.get()}")
             header.appendLine("Pending in memory: ${pendingEntries.size}")
             header.appendLine("Profiling: ${profilingMode.name}")
-            header.appendLine("Device: $deviceProfile")
+            header.appendLine("Platform: $deviceProfile")
             header.appendLine()
             append(header)
 
