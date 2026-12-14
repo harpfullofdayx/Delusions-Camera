@@ -152,20 +152,23 @@ object PhotoLibraryRepository {
             }.toTypedArray()
 
             val result = mutableListOf<LibraryPhoto>()
-            val queryArgs = Bundle().apply {
-                putStringArray(
-                    ContentResolverQueryKeys.SORT_COLUMNS,
-                    arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED)
-                )
-                putInt(ContentResolverQueryKeys.SORT_DIRECTION, ContentResolverQueryKeys.DESCENDING)
-                putInt(ContentResolverQueryKeys.LIMIT, 1500)
-            }
-
-            val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                resolver.query(collection, projection, queryArgs, null)
+            // Filter by likely camera-media locations in MediaStore itself. A global 1,500-row
+            // limit silently hid older DELUSIONS photos whenever screenshots/downloads filled
+            // the newest rows before the Kotlin folder classifier could inspect them.
+            val pathColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                MediaStore.Images.Media.RELATIVE_PATH
             } else {
-                resolver.query(collection, projection, null, null, "${MediaStore.Images.Media.DATE_TAKEN} DESC")
+                MediaStore.Images.Media.DATA
             }
+            val cameraPathPatterns = arrayOf(
+                "%/DCIM/%", "DCIM/%", "%/Pictures/DELUSIONS/%", "Pictures/DELUSIONS/%",
+                "%/Camera/%", "%/GCam/%", "%/OpenCamera/%", "%/MIUI/%", "%/Xiaomi/%",
+                "%/Samsung/%", "%/OnePlus/%", "%/Oppo/%", "%/Vivo/%", "%/Huawei/%",
+                "%/Honor/%", "%/Motorola/%", "%/Realme/%", "%/Pixel/%", "%/ProCam/%"
+            )
+            val selection = cameraPathPatterns.joinToString(" OR ") { "$pathColumn LIKE ?" }
+            val sortOrder = "${MediaStore.Images.Media.DATE_TAKEN} DESC, ${MediaStore.Images.Media.DATE_ADDED} DESC"
+            val cursor = resolver.query(collection, projection, selection, cameraPathPatterns, sortOrder)
 
             cursor?.use { c ->
                 val idCol = c.getColumnIndex(MediaStore.Images.Media._ID)
@@ -243,13 +246,6 @@ object PhotoLibraryRepository {
         val searchable = segments.joinToString(" ")
         return if (cameraTokens.any { searchable.contains(it) }) PhotoOrigin.OTHER_CAMERA else null
     }
-}
-
-private object ContentResolverQueryKeys {
-    const val SORT_COLUMNS = "android:query-arg-sort-columns"
-    const val SORT_DIRECTION = "android:query-arg-sort-direction"
-    const val DESCENDING = 1
-    const val LIMIT = "android:query-arg-limit"
 }
 
 private enum class LibraryTab(val label: String) {
