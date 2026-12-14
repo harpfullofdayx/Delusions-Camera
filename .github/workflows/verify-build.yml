@@ -2,6 +2,9 @@ name: Verify DELUSIONS build
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - refactor/look-modules
 
 permissions:
   contents: read
