@@ -989,6 +989,29 @@ private fun CameraPreview(
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var previewError by remember { mutableStateOf<String?>(null) }
+    var bindGeneration by remember { mutableIntStateOf(0) }
+    var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var boundPreview by remember { mutableStateOf<Preview?>(null) }
+    var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+
+    // A PreviewView can leave composition when the user opens another screen.
+    // Release only the use cases owned by this composable, not every CameraX use case.
+    DisposableEffect(previewView) {
+        onDispose {
+            bindGeneration++
+            val provider = boundProvider
+            val preview = boundPreview
+            val imageCapture = boundImageCapture
+            if (provider != null && preview != null && imageCapture != null) {
+                runCatching { provider.unbind(preview, imageCapture) }
+            }
+            boundProvider = null
+            boundPreview = null
+            boundImageCapture = null
+            camera = null
+            onCaptureReady(null)
+        }
+    }
     val processingStartedAt = remember { mutableLongStateOf(0L) }
     var processingElapsedMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(processingStage) {
@@ -1263,15 +1286,40 @@ private fun CameraPreview(
 
     // CameraX experiment: bind the selected Camera2 ID and report the provider inventory on failure.
     LaunchedEffect(selectedCameraId, selectedPhysicalCameraId, selectedResolution, availableResolutionSizes, previewView, jpegQuality) {
+        val requestId = ++bindGeneration
         val view = previewView ?: return@LaunchedEffect
         val targetCameraId = selectedCameraId
         val targetPhysicalCameraId = selectedPhysicalCameraId
-        // The old ImageCapture is about to be unbound: do not let the shutter use it meanwhile.
+
+        // Invalidate the previous capture immediately and release only our previous use cases.
         onCaptureReady(null)
         camera = null
+        val previousProvider = boundProvider
+        val previousPreview = boundPreview
+        val previousCapture = boundImageCapture
+        if (previousProvider != null && previousPreview != null && previousCapture != null) {
+            runCatching { previousProvider.unbind(previousPreview, previousCapture) }
+        }
+        boundProvider = null
+        boundPreview = null
+        boundImageCapture = null
+
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
-            val provider = providerFuture.get()
+            // A newer camera configuration or disposal may have superseded this async callback.
+            if (requestId != bindGeneration) return@addListener
+            val provider = try {
+                providerFuture.get()
+            } catch (e: Exception) {
+                if (requestId == bindGeneration) {
+                    camera = null
+                    onCaptureReady(null)
+                    cameraState.status = "CAMERAX PROVIDER FAILED · ${e.javaClass.simpleName}"
+                    DebugLog.exception("CAMERA", "CameraX provider initialization failed", e)
+                }
+                return@addListener
+            }
+            if (requestId != bindGeneration) return@addListener
             val previewBuilder = Preview.Builder()
             val imageCaptureBuilder = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
@@ -1295,7 +1343,6 @@ private fun CameraPreview(
             val preview = previewBuilder.build().also { it.surfaceProvider = view.surfaceProvider }
             val imageCapture = imageCaptureBuilder.build()
             try {
-                provider.unbindAll()
                 val selector = if (targetCameraId != null) cameraSelectorForId(targetCameraId)
                     else CameraSelector.DEFAULT_BACK_CAMERA
                 val sharedViewPort = view.viewPort
@@ -1322,6 +1369,9 @@ private fun CameraPreview(
                         addUseCase(fallbackCapture)
                     }.build()
                     val fallbackCamera = provider.bindToLifecycle(lifecycleOwner, selector, fallbackUseCases)
+                    boundProvider = provider
+                    boundPreview = fallbackPreview
+                    boundImageCapture = fallbackCapture
                     cameraState.status = "REQUESTED SIZE UNSUPPORTED · AUTO ACTIVE"
                     onCaptureReady(fallbackCapture)
                     onResolutionApplied(fallbackCapture.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
@@ -1329,6 +1379,9 @@ private fun CameraPreview(
                     cameraState.hasFlash = fallbackCamera.cameraInfo.hasFlashUnit()
                     return@addListener
                 }
+                boundProvider = provider
+                boundPreview = preview
+                boundImageCapture = imageCapture
                 camera = bound
                 cameraState.hasFlash = bound.cameraInfo.hasFlashUnit()
                 val actual = imageCapture.resolutionInfo?.resolution
@@ -1341,7 +1394,11 @@ private fun CameraPreview(
                 DebugLog.info("CAMERA", "CameraX bound · actual resolution ${actual?.width ?: 0}x${actual?.height ?: 0}")
                 onCaptureReady(imageCapture)
             } catch (e: Exception) {
+                if (requestId != bindGeneration) return@addListener
                 camera = null
+                boundProvider = null
+                boundPreview = null
+                boundImageCapture = null
                 onCaptureReady(null)
                 onResolutionApplied("—")
                 val exposedIds = runCatching {
