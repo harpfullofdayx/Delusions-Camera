@@ -6,12 +6,14 @@ on:
       - Delusions-Rust-GPUTEXTURE-experiment
     paths:
       - "native/rust-photo-engine/**"
+      - "app/src/main/java/com/delusions/camera/nativeengine/**"
       - ".github/workflows/rust-experiment.yml"
   pull_request:
     branches:
       - Delusions-Rust-GPUTEXTURE-experiment
     paths:
       - "native/rust-photo-engine/**"
+      - "app/src/main/java/com/delusions/camera/nativeengine/**"
       - ".github/workflows/rust-experiment.yml"
 
 permissions:
@@ -80,5 +82,42 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: delusions-rust-arm64-v8a
-          path: build/android/jniLibs/arm64-v8a/libdelusions_photo_engine.so
+          path: build/android/jniLibs/
+          if-no-files-found: error
+
+  android-apk-smoke:
+    name: Package JNI library and compile Android app
+    needs: android-native
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout SHA-256 repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+      - name: Download native library
+        uses: actions/download-artifact@v4
+        with:
+          name: delusions-rust-arm64-v8a
+          path: app/src/main/jniLibs
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
+      - name: Upload JNI smoke-test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: delusions-jni-smoke-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
