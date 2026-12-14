@@ -14,11 +14,11 @@ Status: isolated prototype branch. This milestone combines a parallel native CPU
 
 This is a real GPU texture/compute prototype, but not a zero-copy camera pipeline. Initial upload and final readback still move pixels between CPU and GPU. It uses GLES 3.1 compute shaders, not AGSL; it does not yet import CameraX buffers or Android HardwareBuffer resources. The GPU path is implemented with Kotlin Android graphics APIs while Rust owns the CPU reference engine and JNI buffer processing. This separation is intentional for the first comparable prototype.
 
-The debug APK includes a separate launcher entry named Rust GPU Prototype. It can compare synthetic test pixels or process a selected real photo. The photo path is intentionally capped at a 1536 px longest edge to keep the first end-to-end comparison within a conservative memory budget. It applies the same nominal 1.5x exposure on both paths; the GPU applies two resident texture passes (1.25x and 1.2x). Timings are exploratory single-run measurements, not performance claims: they need warm-up, repeated trials and thermal normalization before conclusions.
+The debug APK includes a separate launcher entry named Rust GPU Prototype. It can compare real photos and run the standalone HardwareBuffer and ImageReader EGL interop probes. The photo path is intentionally capped at a 1536 px longest edge to keep the first end-to-end comparison within a conservative memory budget. It applies the same nominal 1.5x exposure on both paths; the GPU applies two resident texture passes (1.25x and 1.2x). Timings are exploratory single-run measurements, not performance claims: they need warm-up, repeated trials and thermal normalization before conclusions.
 
 ## HardwareBuffer import probe
 
-The debug prototype now includes a separate HardwareBuffer interop probe. It allocates a small RGBA_8888 Android HardwareBuffer with GPU sampled-image and color-output usage, imports it as an EGLImage through AndroidX Graphics Core, binds that EGLImage to a GLES texture, runs a compute shader that writes a known color, and reads one pixel back to validate the resource path.
+The debug prototype includes two interop probes: a standalone allocated HardwareBuffer test and an ImageReader Surface hand-off test. It allocates a small RGBA_8888 Android HardwareBuffer with GPU sampled-image and color-output usage, imports it as an EGLImage through AndroidX Graphics Core, binds that EGLImage to a GLES texture, runs a compute shader that writes a known color, and reads one pixel back to validate the resource path.
 
 This validates the Android HardwareBuffer -> EGLImage -> GLES texture bridge on devices exposing the required EGL extensions. It is intentionally a standalone GPU-generated test: it does not yet import CameraX ImageProxy buffers, map CPU image planes, or establish a zero-copy camera-to-photo pipeline. The selected-photo benchmark remains the separate CPU-upload/GPU-texture comparison.
 
@@ -37,7 +37,7 @@ This validates the Android HardwareBuffer -> EGLImage -> GLES texture bridge on 
 - Rust formatting: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
 - Rust lint: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets -- -D warnings
 - Android compile: :app:assembleDebug
-- Device test: install the debug APK, open the separate Rust GPU Prototype launcher entry, choose a photo and tap PROCESS PHOTO: RUST CPU / GPU.
+- Device test: install the debug APK, open the separate Rust GPU Prototype launcher entry, choose a photo and tap PROCESS PHOTO: RUST CPU / GPU; run the two interop probe buttons separately.
 
 ## Safety constraints
 
