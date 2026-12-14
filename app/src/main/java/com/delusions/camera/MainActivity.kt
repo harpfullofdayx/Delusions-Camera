@@ -283,6 +283,16 @@ private fun DelusionsApp() {
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permission = it
     }
+    var legacyStoragePermission by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val legacyStoragePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        legacyStoragePermission = granted
+        if (!granted) Toast.makeText(context, "Storage permission is required to save photos on Android 8-9", Toast.LENGTH_LONG).show()
+    }
 
     // Three independent state holders (see docs/ARCHITECTURE_0.1.2.md):
     //  - cameraState:  camera, capabilities, basic settings
@@ -608,7 +618,11 @@ private fun DelusionsApp() {
                             .background(Red, CircleShape)
                     ) {
                         Surface(
-                            onClick = {
+                            onClick = captureClick@{
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !legacyStoragePermission) {
+                                    legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                                    return@captureClick
+                                }
                                 if (captureInProgress) {
                                     showWaitDialog = true
                                 } else {
@@ -790,116 +804,94 @@ private fun DelusionsApp() {
 }
 
 /** Original 0.1.0/0.1.1 save path (CameraX -> MediaStore directly), moved here unchanged. Used when no Look is active. */
-private fun takePlainPhoto(context: Context, imageCapture: ImageCapture, cameraState: CameraSessionState, noExif: Boolean, onStatus: (String) -> Unit, onProgress: ((String, Float) -> Unit)? = null) {
-    val mainExecutor = ContextCompat.getMainExecutor(context)
+private val plainPhotoExecutor = Executors.newSingleThreadExecutor()
+
+private fun takePlainPhoto(
+    context: Context,
+    imageCapture: ImageCapture,
+    cameraState: CameraSessionState,
+    noExif: Boolean,
+    onStatus: (String) -> Unit,
+    onProgress: ((String, Float) -> Unit)? = null
+) {
+    val appContext = context.applicationContext
+    val mainExecutor = ContextCompat.getMainExecutor(appContext)
     val safeProgress: ((String, Float) -> Unit)? = onProgress?.let { callback ->
-        { stage, value ->
-            if (Looper.myLooper() == Looper.getMainLooper()) callback(stage, value)
-            else mainExecutor.execute { callback(stage, value) }
-        }
+        { stage, value -> mainExecutor.execute { callback(stage, value) } }
     }
     safeProgress?.invoke("CAPTURING", 0f)
     DebugLog.info("CAMERA", "Direct CameraX capture started")
     val name = "DELUSIONS_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-    val temp = try { File.createTempFile("plain_capture_", ".jpg", context.cacheDir) } catch (_: Exception) {
+    val temp = try {
+        File.createTempFile("plain_capture_", ".jpg", appContext.cacheDir)
+    } catch (error: Exception) {
         cameraState.status = "CAPTURE FAILED"
         safeProgress?.invoke("FAILED", 1f)
         onStatus("CAPTURE FAILED")
-        DebugLog.error("CAMERA", "Could not create temporary capture file")
+        DebugLog.exception("CAMERA", "Could not create temporary capture file", error)
         return
     }
+
     val options = ImageCapture.OutputFileOptions.Builder(temp).build()
-    imageCapture.takePicture(options, ContextCompat.getMainExecutor(context),
-        object : ImageCapture.OnImageSavedCallback {
-            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                safeProgress?.invoke("SAVING", 0.25f)
-                DebugLog.info("STORAGE", "CameraX image received; publishing to gallery")
-                if (!noExif) {
-                    var uri: android.net.Uri? = null
-                    var published = false
-                    val ok = try {
-                        val values = ContentValues().apply {
-                            put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.jpg")
-                            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DELUSIONS")
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.MediaColumns.IS_PENDING, 1)
-                        }
-                        uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                            ?: throw IllegalStateException("Cannot create MediaStore item")
-                        val output = context.contentResolver.openOutputStream(uri!!)
-                            ?: throw IllegalStateException("Cannot open MediaStore output")
-                        output.use { out -> temp.inputStream().use { it.copyTo(out) } }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                            if (context.contentResolver.update(uri!!, done, null, null) <= 0) {
-                                throw IllegalStateException("Cannot publish MediaStore item")
-                            }
-                        }
-                        published = true
-                        true
-                    } catch (_: Exception) {
-                        false
-                    } finally {
-                        if (!published && uri != null) runCatching { context.contentResolver.delete(uri!!, null, null) }
-                        temp.delete()
+    imageCapture.takePicture(options, mainExecutor, object : ImageCapture.OnImageSavedCallback {
+        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+            safeProgress?.invoke("SAVING", 0.25f)
+            DebugLog.info("STORAGE", "CameraX image received; gallery publishing queued")
+            plainPhotoExecutor.execute {
+                var clean: File? = null
+                val ok = try {
+                    val candidate = if (noExif) {
+                        clean = File.createTempFile("private_", ".jpg", appContext.cacheDir)
+                        check(JpegPrivacy.stripMetadata(temp, clean!!)) { "JPEG privacy filtering failed" }
+                        clean!!
+                    } else {
+                        temp
                     }
-                    cameraState.status = if (ok) "SAVED" else "SAVE FAILED"
+                    com.delusions.camera.storage.GalleryStorage.save(
+                        context = appContext,
+                        source = candidate,
+                        displayName = "$name.jpg",
+                        mimeType = "image/jpeg"
+                    )
+                } catch (error: Exception) {
+                    DebugLog.exception("STORAGE", "Direct photo save failed", error)
+                    false
+                } finally {
+                    temp.delete()
+                    clean?.delete()
+                }
+
+                mainExecutor.execute {
+                    val status = when {
+                        !ok -> "SAVE FAILED"
+                        noExif -> "SAVED / NO EXIF"
+                        else -> "SAVED"
+                    }
+                    cameraState.status = status
                     safeProgress?.invoke(if (ok) "COMPLETE" else "FAILED", 1f)
                     DebugLog.perf("STORAGE", "Direct photo save ${if (ok) "completed" else "failed"}")
-                    onStatus(if (ok) "SAVED" else "SAVE FAILED")
-                    Toast.makeText(context, if (ok) "Saved to Pictures/DELUSIONS" else "Save failed", Toast.LENGTH_SHORT).show()
-                } else {
-                    Executors.newSingleThreadExecutor().execute {
-                        val clean = File.createTempFile("private_", ".jpg", context.cacheDir)
-                        val sanitized = JpegPrivacy.stripMetadata(temp, clean)
-                        var uri: android.net.Uri? = null
-                        var published = false
-                        val ok = try {
-                            if (!sanitized) throw IllegalStateException("JPEG privacy filtering failed")
-                            val values = ContentValues().apply {
-                                put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.jpg")
-                                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DELUSIONS")
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.MediaColumns.IS_PENDING, 1)
-                            }
-                            uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                                ?: throw IllegalStateException("Cannot create MediaStore item")
-                            val output = context.contentResolver.openOutputStream(uri!!)
-                                ?: throw IllegalStateException("Cannot open MediaStore output")
-                            output.use { out -> clean.inputStream().use { it.copyTo(out) } }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                                if (context.contentResolver.update(uri!!, done, null, null) <= 0) {
-                                    throw IllegalStateException("Cannot publish MediaStore item")
-                                }
-                            }
-                            published = true
-                            true
-                        } catch (_: Exception) {
-                            false
-                        } finally {
-                            if (!published && uri != null) runCatching { context.contentResolver.delete(uri!!, null, null) }
-                            temp.delete()
-                            clean.delete()
-                        }
-                        ContextCompat.getMainExecutor(context).execute {
-                            cameraState.status = if (ok) "SAVED / NO EXIF" else "SAVE FAILED"
-                            safeProgress?.invoke(if (ok) "COMPLETE" else "FAILED", 1f)
-                            DebugLog.perf("STORAGE", "Privacy-filtered photo save finished")
-                            onStatus(if (ok) "SAVED / NO EXIF" else "SAVE FAILED")
-                            Toast.makeText(context, if (ok) "Saved without metadata" else "Privacy processing failed", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    onStatus(status)
+                    Toast.makeText(
+                        appContext,
+                        when {
+                            !ok -> "Save failed"
+                            noExif -> "Saved without metadata"
+                            else -> "Saved to Pictures/DELUSIONS"
+                        },
+                        if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG
+                    ).show()
                 }
             }
-            override fun onError(exception: ImageCaptureException) {
-                temp.delete()
-                safeProgress?.invoke("FAILED", 1f)
-                DebugLog.error("CAMERA", "Direct capture failed: ${exception.javaClass.simpleName}")
-                onStatus("CAPTURE FAILED")
-                Toast.makeText(context, "Capture failed: ${exception.message}", Toast.LENGTH_LONG).show()
-            }
-        })
+        }
+
+        override fun onError(exception: ImageCaptureException) {
+            temp.delete()
+            safeProgress?.invoke("FAILED", 1f)
+            DebugLog.error("CAMERA", "Direct capture failed: ${exception.javaClass.simpleName}")
+            onStatus("CAPTURE FAILED")
+            Toast.makeText(appContext, "Capture failed: ${exception.message}", Toast.LENGTH_LONG).show()
+        }
+    })
 }
 
 @Composable
