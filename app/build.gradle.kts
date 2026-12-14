@@ -31,6 +31,7 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            applicationIdSuffix = ".prototype"
             val persistentKeyConfigured = listOf(
                 "DELUSIONS_KEYSTORE_PATH", "DELUSIONS_STORE_PASSWORD",
                 "DELUSIONS_KEY_ALIAS", "DELUSIONS_KEY_PASSWORD"
