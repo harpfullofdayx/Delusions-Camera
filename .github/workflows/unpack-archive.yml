@@ -12,10 +12,14 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Extract project into repository root
+      - name: Confirm archive is present
         run: |
           set -euo pipefail
           test -f markdownDelVuno-main.zip
+          echo "Starting DELUSIONS source extraction"
+      - name: Extract project into repository root
+        run: |
+          set -euo pipefail
           unzip -q markdownDelVuno-main.zip
           test -d markdownDelVuno-main/app
           cp -a markdownDelVuno-main/. .
