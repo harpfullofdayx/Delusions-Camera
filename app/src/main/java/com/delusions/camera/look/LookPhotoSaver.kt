@@ -217,38 +217,15 @@ object LookPhotoSaver {
     }
 
     private fun saveToGallery(context: Context, file: File, outputFormat: Bitmap.CompressFormat, outputHeif: Boolean = false): Boolean {
-        val resolver = context.contentResolver
         val name = "DELUSIONS_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val isPng = outputFormat == Bitmap.CompressFormat.PNG
         val extension = if (outputHeif) "heic" else if (isPng) "png" else "jpg"
         val mimeType = if (outputHeif) "image/heic" else if (isPng) "image/png" else "image/jpeg"
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.$extension")
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/DELUSIONS")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-        var published = false
-        return try {
-            val copyStarted = System.nanoTime()
-            val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("Cannot open MediaStore output")
-            out.use { stream -> file.inputStream().use { input -> input.copyTo(stream) } }
-            DebugLog.perf("STORAGE", "Stage=GALLERY_COPY · elapsed ${(System.nanoTime() - copyStarted) / 1_000_000}ms")
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val publishStarted = System.nanoTime()
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                if (resolver.update(uri, done, null, null) <= 0) {
-                    throw IllegalStateException("Cannot publish MediaStore item")
-                }
-                DebugLog.perf("STORAGE", "Stage=GALLERY_PUBLISH · elapsed ${(System.nanoTime() - publishStarted) / 1_000_000}ms")
-            }
-            published = true
-            true
-        } catch (_: Exception) {
-            false
-        } finally {
-            if (!published) runCatching { resolver.delete(uri, null, null) }
-        }
+        return com.delusions.camera.storage.GalleryStorage.save(
+            context = context,
+            source = file,
+            displayName = "$name.$extension",
+            mimeType = mimeType
+        )
     }
 }
