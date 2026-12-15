@@ -7,8 +7,15 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES31
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/** Isolated GLES 3.1 compute prototype: upload once, run resident texture passes, read back explicitly. */
+/**
+ * Isolated GLES 3.1 compute prototype.
+ *
+ * Pixels are packed as one R32UI texel each. GLES guarantees r32ui image
+ * load/store support, while rgba8 image load/store is optional on some drivers.
+ * The public CPU/GPU comparison buffers remain ordinary RGBA8 byte streams.
+ */
 internal class GpuTextureSession(private val width: Int, private val height: Int) : AutoCloseable {
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -22,7 +29,9 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         require(width > 0 && height > 0)
         createContext()
         val version = GLES31.glGetString(GLES31.GL_VERSION).orEmpty()
-        check(version.contains("OpenGL ES 3.1") || version.contains("OpenGL ES 3.2")) { "GLES 3.1 required, got $version" }
+        check(version.contains("OpenGL ES 3.1") || version.contains("OpenGL ES 3.2")) {
+            "GLES 3.1 required, got $version"
+        }
         texture = createTexture()
         framebuffer = createFramebuffer()
         program = createProgram()
@@ -32,10 +41,26 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         ensureOpen()
         require(rgba.isDirect && rgba.remaining() >= byteCount())
         current()
-        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texture)
+
+        // Convert RGBA bytes to one native-endian uint per pixel:
+        // R occupies bits 0..7, G 8..15, B 16..23, A 24..31.
         val src = rgba.duplicate().apply { position(0) }
-        GLES31.glTexSubImage2D(GLES31.GL_TEXTURE_2D, 0, 0, 0, width, height, GLES31.GL_RGBA, GLES31.GL_UNSIGNED_BYTE, src)
-        checkGl("upload")
+        val packed = ByteBuffer.allocateDirect(byteCount()).order(ByteOrder.nativeOrder())
+        repeat(width * height) {
+            val r = src.get().toInt() and 255
+            val g = src.get().toInt() and 255
+            val b = src.get().toInt() and 255
+            val a = src.get().toInt() and 255
+            packed.putInt(r or (g shl 8) or (b shl 16) or (a shl 24))
+        }
+        packed.position(0)
+
+        GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texture)
+        GLES31.glTexSubImage2D(
+            GLES31.GL_TEXTURE_2D, 0, 0, 0, width, height,
+            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, packed
+        )
+        checkGl("upload packed RGBA8 → R32UI")
     }
 
     fun applyExposure(exposure: Float) {
@@ -44,20 +69,39 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         current()
         GLES31.glUseProgram(program)
         GLES31.glUniform1f(GLES31.glGetUniformLocation(program, "uExposure"), exposure)
-        GLES31.glBindImageTexture(0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_RGBA8)
+        GLES31.glBindImageTexture(
+            0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI
+        )
         GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
-        GLES31.glMemoryBarrier(GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or GLES31.GL_FRAMEBUFFER_BARRIER_BIT)
+        GLES31.glMemoryBarrier(
+            GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
+                GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
+                GLES31.GL_FRAMEBUFFER_BARRIER_BIT
+        )
         checkGl("compute")
     }
 
     fun readback(): ByteBuffer {
         ensureOpen()
         current()
-        val out = ByteBuffer.allocateDirect(byteCount())
+        val packed = ByteBuffer.allocateDirect(byteCount()).order(ByteOrder.nativeOrder())
         GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
-        GLES31.glReadPixels(0, 0, width, height, GLES31.GL_RGBA, GLES31.GL_UNSIGNED_BYTE, out)
+        GLES31.glReadPixels(
+            0, 0, width, height,
+            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, packed
+        )
         GLES31.glFinish()
-        checkGl("readback")
+        checkGl("R32UI readback")
+
+        val out = ByteBuffer.allocateDirect(byteCount())
+        packed.position(0)
+        repeat(width * height) {
+            val pixel = packed.int
+            out.put((pixel and 255).toByte())
+            out.put((pixel ushr 8 and 255).toByte())
+            out.put((pixel ushr 16 and 255).toByte())
+            out.put((pixel ushr 24 and 255).toByte())
+        }
         out.position(0)
         return out
     }
@@ -67,46 +111,84 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         check(display != EGL14.EGL_NO_DISPLAY)
         val versions = IntArray(2)
         check(EGL14.eglInitialize(display, versions, 0, versions, 1))
-        val attrs = intArrayOf(EGL14.EGL_RENDERABLE_TYPE, 0x0040, EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8, EGL14.EGL_NONE)
+        val attrs = intArrayOf(
+            EGL14.EGL_RENDERABLE_TYPE, 0x0040,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8,
+            EGL14.EGL_BLUE_SIZE, 8, EGL14.EGL_ALPHA_SIZE, 8,
+            EGL14.EGL_NONE
+        )
         val configs = arrayOfNulls<EGLConfig>(1)
         val count = IntArray(1)
         check(EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) && count[0] > 0)
-        context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT, intArrayOf(0x3098, 3, EGL14.EGL_NONE), 0)
+        context = EGL14.eglCreateContext(
+            display, configs[0], EGL14.EGL_NO_CONTEXT,
+            intArrayOf(0x3098, 3, EGL14.EGL_NONE), 0
+        )
         check(context != EGL14.EGL_NO_CONTEXT)
-        surface = EGL14.eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+        surface = EGL14.eglCreatePbufferSurface(
+            display, configs[0],
+            intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0
+        )
         check(surface != EGL14.EGL_NO_SURFACE)
         current()
     }
-    private fun current() { check(EGL14.eglMakeCurrent(display, surface, surface, context)) }
+
+    private fun current() {
+        check(EGL14.eglMakeCurrent(display, surface, surface, context))
+    }
+
     private fun createTexture(): Int {
         val ids = IntArray(1)
         GLES31.glGenTextures(1, ids, 0)
         GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, ids[0])
-        GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_RGBA8, width, height)
-        checkGl("texture allocation")
+        GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_R32UI, width, height)
+        checkGl("R32UI texture allocation")
         return ids[0]
     }
+
     private fun createFramebuffer(): Int {
         val ids = IntArray(1)
         GLES31.glGenFramebuffers(1, ids, 0)
         GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, ids[0])
-        GLES31.glFramebufferTexture2D(GLES31.GL_FRAMEBUFFER, GLES31.GL_COLOR_ATTACHMENT0, GLES31.GL_TEXTURE_2D, texture, 0)
-        check(GLES31.glCheckFramebufferStatus(GLES31.GL_FRAMEBUFFER) == GLES31.GL_FRAMEBUFFER_COMPLETE)
+        GLES31.glFramebufferTexture2D(
+            GLES31.GL_FRAMEBUFFER, GLES31.GL_COLOR_ATTACHMENT0,
+            GLES31.GL_TEXTURE_2D, texture, 0
+        )
+        check(GLES31.glCheckFramebufferStatus(GLES31.GL_FRAMEBUFFER) == GLES31.GL_FRAMEBUFFER_COMPLETE) {
+            "R32UI framebuffer is incomplete"
+        }
         return ids[0]
     }
+
     private fun createProgram(): Int {
         val source = """#version 310 es
             layout(local_size_x=16, local_size_y=16) in;
-            layout(rgba8, binding=0) uniform highp image2D uImage;
+            layout(r32ui, binding=0) uniform highp uimage2D uImage;
             uniform highp float uExposure;
+
+            uint scaleByte(uint value, float exposure) {
+                float scaled = clamp(float(value) * exposure, 0.0, 255.0);
+                return uint(floor(scaled + 0.5));
+            }
+
             void main() {
                 ivec2 p = ivec2(gl_GlobalInvocationID.xy);
                 ivec2 s = imageSize(uImage);
                 if (p.x >= s.x || p.y >= s.y) return;
-                vec4 c = imageLoad(uImage, p);
-                c.rgb = clamp(c.rgb * uExposure, 0.0, 1.0);
-                imageStore(uImage, p, c);
+
+                uint packed = imageLoad(uImage, p).r;
+                uint r = packed & 255u;
+                uint g = (packed >> 8u) & 255u;
+                uint b = (packed >> 16u) & 255u;
+                uint a = (packed >> 24u) & 255u;
+
+                r = scaleByte(r, uExposure);
+                g = scaleByte(g, uExposure);
+                b = scaleByte(b, uExposure);
+
+                uint result = r | (g << 8u) | (b << 16u) | (a << 24u);
+                imageStore(uImage, p, uvec4(result, 0u, 0u, 0u));
             }"""
         val shader = GLES31.glCreateShader(GLES31.GL_COMPUTE_SHADER)
         GLES31.glShaderSource(shader, source)
@@ -114,20 +196,26 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         val ok = IntArray(1)
         GLES31.glGetShaderiv(shader, GLES31.GL_COMPILE_STATUS, ok, 0)
         check(ok[0] == GLES31.GL_TRUE) { GLES31.glGetShaderInfoLog(shader) }
-        val p = GLES31.glCreateProgram()
-        GLES31.glAttachShader(p, shader)
-        GLES31.glLinkProgram(p)
-        GLES31.glGetProgramiv(p, GLES31.GL_LINK_STATUS, ok, 0)
+        val linked = GLES31.glCreateProgram()
+        GLES31.glAttachShader(linked, shader)
+        GLES31.glLinkProgram(linked)
+        GLES31.glGetProgramiv(linked, GLES31.GL_LINK_STATUS, ok, 0)
         GLES31.glDeleteShader(shader)
-        check(ok[0] == GLES31.GL_TRUE) { GLES31.glGetProgramInfoLog(p) }
-        return p
+        check(ok[0] == GLES31.GL_TRUE) { GLES31.glGetProgramInfoLog(linked) }
+        return linked
     }
+
     private fun byteCount() = Math.multiplyExact(Math.multiplyExact(width, height), 4)
+
     private fun checkGl(stage: String) {
         val error = GLES31.glGetError()
-        check(error == GLES31.GL_NO_ERROR) { "GL error 0x" + error.toString(16) + " at " + stage }
+        check(error == GLES31.GL_NO_ERROR) {
+            "GL error 0x" + error.toString(16) + " at " + stage
+        }
     }
+
     private fun ensureOpen() = check(!closed)
+
     override fun close() {
         if (closed) return
         closed = true
@@ -136,7 +224,9 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             if (program != 0) GLES31.glDeleteProgram(program)
             if (framebuffer != 0) GLES31.glDeleteFramebuffers(1, intArrayOf(framebuffer), 0)
             if (texture != 0) GLES31.glDeleteTextures(1, intArrayOf(texture), 0)
-            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+            EGL14.eglMakeCurrent(
+                display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
+            )
             if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
             EGL14.eglDestroyContext(display, context)
             EGL14.eglTerminate(display)
