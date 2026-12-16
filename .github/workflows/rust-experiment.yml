@@ -89,7 +89,7 @@ jobs:
           if-no-files-found: error
   android-apk-smoke:
     name: Package native library and compile standalone prototype APK
-    needs: android-native
+    needs: [rust-tests, android-native]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout SHA-256 repository
