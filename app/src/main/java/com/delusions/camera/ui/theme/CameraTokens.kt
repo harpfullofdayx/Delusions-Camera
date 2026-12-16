@@ -1,0 +1,68 @@
+package com.delusions.camera.ui.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/**
+ * Single source of truth for the DELUSIONS optical-hardware interface.
+ *
+ * Keep screen-level styling in these tokens. Do not introduce one-off colors,
+ * type sizes, spacing values, or radii inside composables.
+ */
+object CameraTokens {
+    object Palette {
+        val black = Color(0xFF050505)
+        val pureBlack = Color(0xFF000000)
+        val surface = Color(0xFF111111)
+        val surfaceRaised = Color(0xFF191919)
+        val hudSurface = Color(0xD90E0E0E)
+        val primary = Color(0xFFECECEC)
+        val secondary = Color(0xFF6E6E73)
+        val hairline = Color.White.copy(alpha = 0.14f)
+        val accent = Color(0xFFFF5500)
+        val darkAccentContent = Color(0xFF050505)
+        val scrim = Color(0x99000000)
+        val danger = Color(0xFFE52525)
+    }
+
+    object Space {
+        val zero: Dp = 0.dp
+        val xxs: Dp = 2.dp
+        val xs: Dp = 4.dp
+        val sm: Dp = 8.dp
+        val md: Dp = 12.dp
+        val lg: Dp = 16.dp
+        val xl: Dp = 24.dp
+        val xxl: Dp = 32.dp
+        val pageGutter: Dp = 16.dp
+        val compactGutter: Dp = 8.dp
+        val hairline: Dp = 1.dp
+        val gridGap: Dp = 2.dp
+    }
+
+    object Type {
+        val hudPrimary: TextUnit = 13.sp
+        val telemetry: TextUnit = 11.sp
+        val section: TextUnit = 10.sp
+        val micro: TextUnit = 9.sp
+        val primaryTracking: TextUnit = 1.2.sp
+        val telemetryTracking: TextUnit = 0.5.sp
+        val sectionTracking: TextUnit = 1.8.sp
+    }
+
+    object Radius {
+        val indicator: Dp = 2.dp
+        val panel: Dp = 6.dp
+        val preview: Dp = 8.dp
+    }
+
+    object Control {
+        val minimumTouchTarget: Dp = 48.dp
+        val shutterDiameter: Dp = 76.dp
+        val compactShutterDiameter: Dp = 68.dp
+        val bottomDeckFraction = 0.33f
+    }
+}
