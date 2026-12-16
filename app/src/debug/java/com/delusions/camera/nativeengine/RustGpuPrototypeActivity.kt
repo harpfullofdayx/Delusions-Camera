@@ -228,7 +228,8 @@ class RustGpuPrototypeActivity : Activity() {
             gpu.upload(source)
             gpu.applyExposure(GPU_PASS_ONE)
             gpu.applyExposure(GPU_PASS_TWO)
-            gpu.readback()
+            val warmReadback = ByteBuffer.allocateDirect(byteCount)
+            gpu.readback(warmReadback)
 
             repeat(BENCHMARK_ROUNDS) {
                 val cpuBuffer = freshCopy()
@@ -242,8 +243,9 @@ class RustGpuPrototypeActivity : Activity() {
                     gpu.applyExposure(GPU_PASS_ONE)
                     gpu.applyExposure(GPU_PASS_TWO)
                 }
-                lateinit var gpuBuffer: ByteBuffer
-                val readbackNs = measureNanoTime { gpuBuffer = gpu.readback() }
+                val gpuBuffer = ByteBuffer.allocateDirect(byteCount)
+                val readbackNs = measureNanoTime { gpu.readback(gpuBuffer) }
+                gpuBuffer.position(0)
                 cpuTimes += cpuNs
                 uploadTimes += uploadNs
                 computeTimes += computeNs
