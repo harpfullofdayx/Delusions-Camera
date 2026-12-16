@@ -260,6 +260,7 @@ class EngineBenchmarkActivity : Activity() {
         var agslSessionInitNs = 0L
         var agslBitmapInfo = ""
         var cpuBitmapInfo = ""
+        var referenceInfo = ""
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
         gpuInitNs = System.nanoTime() - sessionStart
@@ -457,7 +458,7 @@ class EngineBenchmarkActivity : Activity() {
             val directBitmapOutput = runDirectBitmapRoute(source).bitmap
             val parityReference = directBitmapOutput.copy(Bitmap.Config.ARGB_8888, false)
                 ?: error("Could not copy Rust Direct Bitmap parity reference")
-            val referenceInfo = bitmapDiagnostics("Rust Direct Bitmap reference", parityReference)
+            referenceInfo = bitmapDiagnostics("Rust Direct Bitmap reference", parityReference)
 
             agslDiffResult = compare(parityReference, agslBitmap)
             files["DIFF_AGSL_RGB"] = saveOutput("DIFF_AGSL_RGB", rgbDiffMap(parityReference, agslBitmap))
@@ -954,8 +955,8 @@ class EngineBenchmarkActivity : Activity() {
             pixelsDifferent.toInt(), maxDelta, sumMax.toDouble() / count,
             refTransparent, candidateTransparent, refOpaque, candidateOpaque,
             referenceBlack, candidateBlack, referenceWhite, candidateWhite,
-            bitmapDiagnostics("AGSL reference", reference),
-            bitmapDiagnostics("Rust candidate", candidate),
+            bitmapDiagnostics("Reference", reference),
+            bitmapDiagnostics("Candidate", candidate),
             samples
         )
     }
@@ -1023,7 +1024,7 @@ class EngineBenchmarkActivity : Activity() {
         out.appendLine("  Pixels >1: ${diff.pixelsDifferent} · max RGBA delta: ${diff.maxDelta} · mean max-channel delta: ${String.format(Locale.US, "%.4f", diff.mean)}")
         out.appendLine("  Alpha counts · reference transparent/opaque: ${diff.referenceTransparent}/${diff.referenceOpaque} · candidate: ${diff.candidateTransparent}/${diff.candidateOpaque}")
         diff.samples.forEachIndexed { index, sample ->
-            out.appendLine("  Sample ${index + 1} @(${sample.x},${sample.y}) AGSL=[${rgba(sample.reference)}] Rust=[${rgba(sample.candidate)}]")
+            out.appendLine("  Sample ${index + 1} @(${sample.x},${sample.y}) Reference=[${rgba(sample.reference)}] Candidate=[${rgba(sample.candidate)}]")
         }
     }
 
