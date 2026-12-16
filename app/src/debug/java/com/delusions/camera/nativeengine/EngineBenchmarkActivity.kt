@@ -758,7 +758,11 @@ class EngineBenchmarkActivity : Activity() {
         val timings = image.use {
             val hardwareBuffer = it.hardwareBuffer
                 ?: error("ImageReader did not expose a HardwareBuffer")
-            session.processHardwareBuffer(hardwareBuffer, outputBuffer)
+            try {
+                session.processHardwareBuffer(hardwareBuffer, outputBuffer)
+            } finally {
+                hardwareBuffer.close()
+            }
         }
         outputBuffer.position(0)
         val output = pool?.outputBitmap
