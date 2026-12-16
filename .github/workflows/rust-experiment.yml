@@ -21,7 +21,7 @@ on:
       - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -111,3 +111,31 @@ jobs:
           gradle-version: "8.9"
       - name: Assemble standalone debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
+      - name: Prepare experimental APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v4.apk
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DELUSIONS-Rust-GPU-Experiment-APK
+          path: DELUSIONS_Rust_GPU_Experiment_v4.apk
+          if-no-files-found: error
+      - name: Publish experimental pre-release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: rust-gpu-prototype-b66
+          name: Rust GPU Prototype · build 66
+          prerelease: true
+          draft: false
+          generate_release_notes: false
+          files: DELUSIONS_Rust_GPU_Experiment_v4.apk
+          body: |
+            Experimental DELUSIONS Rust/GLES GPU benchmark build.
+
+            - Branch: Delusions-Rust-GPUTEXTURE-experiment
+            - Commit: ${{ github.sha }}
+            - Rust unit tests, Android native library build, and standalone Debug APK compilation are required to pass before publication.
+            - Device performance, image parity, memory, and thermal validation on physical hardware are still pending.
+
+            This is an experimental test build, not a production DELUSIONS release.
