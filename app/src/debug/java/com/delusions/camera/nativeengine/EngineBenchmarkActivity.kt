@@ -839,6 +839,12 @@ class EngineBenchmarkActivity : Activity() {
         val candidateTransparent: Int,
         val referenceOpaque: Int,
         val candidateOpaque: Int,
+        val referenceBlack: Int,
+        val candidateBlack: Int,
+        val referenceWhite: Int,
+        val candidateWhite: Int,
+        val referenceInfo: String,
+        val candidateInfo: String,
         val samples: List<PixelSample>
     )
 
@@ -862,6 +868,10 @@ class EngineBenchmarkActivity : Activity() {
         var candidateTransparent = 0
         var refOpaque = 0
         var candidateOpaque = 0
+        var referenceBlack = 0
+        var candidateBlack = 0
+        var referenceWhite = 0
+        var candidateWhite = 0
         val samples = ArrayList<PixelSample>(10)
         for (y in 0 until height) {
             reference.getPixels(a, 0, width, 0, y, width, 1)
@@ -869,24 +879,23 @@ class EngineBenchmarkActivity : Activity() {
             for (x in 0 until width) {
                 val av = a[x]
                 val bv = b[x]
-                val deltas = intArrayOf(
-                    abs(Color.red(av) - Color.red(bv)),
-                    abs(Color.green(av) - Color.green(bv)),
-                    abs(Color.blue(av) - Color.blue(bv)),
-                    abs(Color.alpha(av) - Color.alpha(bv))
-                )
-                var pixelDelta = 0
-                for (channel in 0..3) {
-                    val d = deltas[channel]
-                    max[channel] = maxOf(max[channel], d)
-                    sums[channel] += d
-                    if (d > 1) different[channel]++
-                    pixelDelta = maxOf(pixelDelta, d)
-                }
+                val dr = abs(Color.red(av) - Color.red(bv))
+                val dg = abs(Color.green(av) - Color.green(bv))
+                val db = abs(Color.blue(av) - Color.blue(bv))
+                val da = abs(Color.alpha(av) - Color.alpha(bv))
+                max[0] = maxOf(max[0], dr); sums[0] += dr; if (dr > 1) different[0]++
+                max[1] = maxOf(max[1], dg); sums[1] += dg; if (dg > 1) different[1]++
+                max[2] = maxOf(max[2], db); sums[2] += db; if (db > 1) different[2]++
+                max[3] = maxOf(max[3], da); sums[3] += da; if (da > 1) different[3]++
+                val pixelDelta = maxOf(dr, dg, db, da)
                 if (Color.alpha(av) == 0) refTransparent++
                 if (Color.alpha(bv) == 0) candidateTransparent++
                 if (Color.alpha(av) == 255) refOpaque++
                 if (Color.alpha(bv) == 255) candidateOpaque++
+                if (Color.red(av) <= 8 && Color.green(av) <= 8 && Color.blue(av) <= 8) referenceBlack++
+                if (Color.red(bv) <= 8 && Color.green(bv) <= 8 && Color.blue(bv) <= 8) candidateBlack++
+                if (Color.red(av) >= 247 && Color.green(av) >= 247 && Color.blue(av) >= 247) referenceWhite++
+                if (Color.red(bv) >= 247 && Color.green(bv) >= 247 && Color.blue(bv) >= 247) candidateWhite++
                 if (pixelDelta > 1) {
                     pixelsDifferent++
                     if (samples.size < 10) samples += PixelSample(x, y, av, bv)
@@ -899,7 +908,11 @@ class EngineBenchmarkActivity : Activity() {
         return PixelDiff(
             channel(0), channel(1), channel(2), channel(3),
             pixelsDifferent.toInt(), maxDelta, sumMax.toDouble() / count,
-            refTransparent, candidateTransparent, refOpaque, candidateOpaque, samples
+            refTransparent, candidateTransparent, refOpaque, candidateOpaque,
+            referenceBlack, candidateBlack, referenceWhite, candidateWhite,
+            bitmapDiagnostics("AGSL reference", reference),
+            bitmapDiagnostics("Rust candidate", candidate),
+            samples
         )
     }
 
@@ -940,6 +953,10 @@ class EngineBenchmarkActivity : Activity() {
             out.appendLine("  $name: max=${value.maxDelta}, >1=${value.different}, mean=${String.format(Locale.US, "%.4f", value.mean)}")
         }
         out.appendLine("$label channel diagnostics:")
+        out.appendLine("  ${diff.referenceInfo}")
+        out.appendLine("  ${diff.candidateInfo}")
+        out.appendLine("  Near-black pixels (RGB <= 8): reference=${diff.referenceBlack}, candidate=${diff.candidateBlack}")
+        out.appendLine("  Near-white pixels (RGB >= 247): reference=${diff.referenceWhite}, candidate=${diff.candidateWhite}")
         channel("R", diff.red); channel("G", diff.green); channel("B", diff.blue); channel("A", diff.alpha)
         out.appendLine("  Pixels >1: ${diff.pixelsDifferent} · max RGBA delta: ${diff.maxDelta} · mean max-channel delta: ${String.format(Locale.US, "%.4f", diff.mean)}")
         out.appendLine("  Alpha counts · reference transparent/opaque: ${diff.referenceTransparent}/${diff.referenceOpaque} · candidate: ${diff.candidateTransparent}/${diff.candidateOpaque}")
