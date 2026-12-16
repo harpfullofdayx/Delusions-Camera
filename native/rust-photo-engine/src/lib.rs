@@ -54,6 +54,40 @@ fn expose_rows(rows: &mut [u8], row_bytes: usize, stride: usize, exposure: f32) 
     }
 }
 
+
+pub fn apply_grey_rgba8_strided(
+    pixels: &mut [u8],
+    width: u32,
+    height: u32,
+    stride: usize,
+) -> Result<(), &'static str> {
+    if width == 0 || height == 0 { return Err("zero dimensions"); }
+    let row = (width as usize).checked_mul(4).ok_or("dimension overflow")?;
+    if stride < row { return Err("stride smaller than RGBA row"); }
+    let len = stride.checked_mul(height as usize - 1).and_then(|v| v.checked_add(row)).ok_or("dimension overflow")?;
+    if pixels.len() < len { return Err("buffer too small"); }
+    for y in 0..height as usize {
+        let start = y * stride;
+        for px in pixels[start..start + row].chunks_exact_mut(4) {
+            let luma = (2126u32 * px[0] as u32 + 7152u32 * px[1] as u32 + 722u32 * px[2] as u32 + 5000) / 10000;
+            let value = luma.min(255) as u8;
+            px[0] = value; px[1] = value; px[2] = value;
+        }
+    }
+    Ok(())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyGrey(
+    env: JNIEnv, _class: JClass, buffer: JByteBuffer, width: jint, height: jint, stride: jint,
+) -> jint {
+    if width <= 0 || height <= 0 || stride <= 0 { return -1; }
+    let address = match env.get_direct_buffer_address(&buffer) { Ok(p) if !p.is_null() => p, _ => return -2 };
+    let capacity = match env.get_direct_buffer_capacity(&buffer) { Ok(n) => n, Err(_) => return -2 };
+    let pixels = unsafe { std::slice::from_raw_parts_mut(address, capacity) };
+    if apply_grey_rgba8_strided(pixels, width as u32, height as u32, stride as usize).is_ok() { 0 } else { -1 }
+}
+
 pub fn apply_exposure_rgba8_strided(
     pixels: &mut [u8],
     width: u32,
@@ -193,6 +227,13 @@ fn process(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grey_matches_delusions_integer_luma_and_preserves_alpha() {
+        let mut p = [255, 0, 0, 77, 0, 255, 0, 99, 0, 0, 255, 55];
+        apply_grey_rgba8_strided(&mut p, 3, 1, 12).unwrap();
+        assert_eq!(p, [54,54,54,77,182,182,182,99,18,18,18,55]);
+    }
 
     #[test]
     fn exposure_preserves_alpha() {
