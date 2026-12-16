@@ -11,7 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
-import com.delusions.camera.ui.theme.DarkroomPalette
+import com.delusions.camera.ui.theme.CameraTokens
 import android.os.Build
 import android.provider.MediaStore
 import android.util.Size
@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -89,10 +90,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val LibraryBackground = DarkroomPalette.background
-private val LibraryPanel = DarkroomPalette.surface
-private val LibraryMuted = DarkroomPalette.secondaryText
-private val LibraryLine = DarkroomPalette.divider
+private val LibraryBackground = CameraTokens.Palette.black
+private val LibraryPanel = CameraTokens.Palette.surface
+private val LibraryMuted = CameraTokens.Palette.secondary
+private val LibraryLine = CameraTokens.Palette.hairline
 
 enum class PhotoOrigin { DELUSIONS, OTHER_CAMERA }
 
@@ -379,7 +380,7 @@ fun LibraryScreen(
         ) {
             LibraryTab.values().forEach { tab ->
                 Column(
-                    Modifier.clickable {
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clickable {
                         activeTab = tab
                         if (tab != LibraryTab.COLLECTIONS) collectionFilter = null
                     },
@@ -834,7 +835,7 @@ private fun TextButtonCompact(label: String, onClick: () -> Unit) {
         color = Color.White,
         fontSize = 9.sp,
         letterSpacing = 0.9.sp,
-        modifier = Modifier.clip(RoundedCornerShape(3.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 7.dp)
+        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(2.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 7.dp)
     )
 }
 
