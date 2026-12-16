@@ -141,6 +141,11 @@ class EngineBenchmarkActivity : Activity() {
         val copyOutNs: Long
     )
 
+    private data class DirectBitmapResult(
+        val bitmap: Bitmap,
+        val kernelNs: Long
+    )
+
     private fun benchmark(uri: android.net.Uri, progress: (String) -> Unit): String {
         progress("1/5 · Decoding source…")
         val source = contentResolver.openInputStream(uri).use { stream ->
@@ -162,9 +167,11 @@ class EngineBenchmarkActivity : Activity() {
         val shader = PreviewShaders.build(Look.GREY, false)
         val agsl = RouteStats()
         val cpu = RouteStats()
+        val directBitmap = RouteStats()
         val gpu = RouteStats()
         var lastAgsl: Bitmap? = null
         var lastCpu: Bitmap? = null
+        var lastDirectBitmap: Bitmap? = null
         var lastGpu: Bitmap? = null
         var gpuInitNs = 0L
         val sessionStart = System.nanoTime()
@@ -177,6 +184,8 @@ class EngineBenchmarkActivity : Activity() {
                 GpuLookRenderer.render(source, shader).recycle()
                 progress("3/5 · Warm-up ${index + 1}/$WARMUPS: Rust CPU…")
                 runCpuRoute(source).bitmap.recycle()
+                progress("3/5 · Warm-up ${index + 1}/$WARMUPS: Rust direct Bitmap…")
+                runDirectBitmapRoute(source).bitmap.recycle()
                 progress("3/5 · Warm-up ${index + 1}/$WARMUPS: Rust GPU…")
                 runGpuRoute(source, session).bitmap.recycle()
             }
@@ -199,6 +208,14 @@ class EngineBenchmarkActivity : Activity() {
                 lastCpu?.recycle()
                 lastCpu = cpuResult.bitmap
 
+                progress("4/5 · Round ${round + 1}/$ROUNDS: Rust direct Bitmap…")
+                lateinit var directResult: DirectBitmapResult
+                val directNs = measureNanoTime { directResult = runDirectBitmapRoute(source) }
+                directBitmap.fullNs += directNs
+                directBitmap.kernelNs += directResult.kernelNs
+                lastDirectBitmap?.recycle()
+                lastDirectBitmap = directResult.bitmap
+
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust GPU…")
                 lateinit var gpuResult: GpuResult
                 val gpuNs = measureNanoTime { gpuResult = runGpuRoute(source, session) }
@@ -218,8 +235,10 @@ class EngineBenchmarkActivity : Activity() {
         progress("5/5 · Checking pixel parity…")
         val agslBitmap = requireNotNull(lastAgsl)
         val cpuBitmap = requireNotNull(lastCpu)
+        val directBitmapOutput = requireNotNull(lastDirectBitmap)
         val gpuBitmap = requireNotNull(lastGpu)
         val cpuDiff = compare(agslBitmap, cpuBitmap)
+        val directBitmapDiff = compare(agslBitmap, directBitmapOutput)
         val gpuDiff = compare(agslBitmap, gpuBitmap)
 
         fun median(values: List<Long>) = values.sorted()[values.size / 2]
@@ -231,9 +250,10 @@ class EngineBenchmarkActivity : Activity() {
         val agslMedian = median(agsl.fullNs)
         val cpuMedian = median(cpu.fullNs)
         val gpuMedian = median(gpu.fullNs)
+        val directBitmapMedian = median(directBitmap.fullNs)
 
         val result = buildString {
-            appendLine("DELUSIONS ENGINE BENCHMARK v3")
+            appendLine("DELUSIONS ENGINE BENCHMARK v4")
             appendLine("CONTROLLED GREY · SAME DECODED BITMAP")
             appendLine("$width x $height · ${String.format(Locale.US, "%.3f", pixels / 1_000_000.0)} MP")
             appendLine("Warm-ups: $WARMUPS · measured rounds: $ROUNDS")
@@ -241,16 +261,21 @@ class EngineBenchmarkActivity : Activity() {
             appendLine()
             appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
             appendLine("Production AGSL: ${ms(agslMedian)}")
-            appendLine("Rust CPU:        ${ms(cpuMedian)}")
-            appendLine("Rust GLES GPU:   ${ms(gpuMedian)}")
+            appendLine("Rust CPU · DirectBuffer: ${ms(cpuMedian)}")
+            appendLine("Rust CPU · Direct Bitmap: ${ms(directBitmapMedian)}")
+            appendLine("Rust GLES GPU:           ${ms(gpuMedian)}")
             appendLine()
-            appendLine("AGSL / Rust CPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / cpuMedian)}x")
+            appendLine("AGSL / Rust CPU Buffer: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / cpuMedian)}x")
+            appendLine("AGSL / Rust Direct Bitmap: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / directBitmapMedian)}x")
             appendLine("AGSL / Rust GPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / gpuMedian)}x")
             appendLine()
             appendLine("RUST CPU BREAKDOWN · MEDIANS")
             appendLine("Bitmap → direct buffer: ${ms(median(cpu.copyInNs))}")
             appendLine("Rust JNI kernel:        ${ms(median(cpu.kernelNs))}")
             appendLine("Direct buffer → Bitmap: ${ms(median(cpu.copyOutNs))}")
+            appendLine()
+            appendLine("RUST DIRECT BITMAP · MEDIANS")
+            appendLine("NDK lock + row copy + GREY kernel + unlock: ${ms(median(directBitmap.kernelNs))}")
             appendLine()
             appendLine("RUST GPU BREAKDOWN · MEDIANS")
             appendLine("Bitmap → direct buffer: ${ms(median(gpu.copyInNs))}")
@@ -260,14 +285,16 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Direct buffer → Bitmap: ${ms(median(gpu.copyOutNs))}")
             appendLine()
             appendLine("P95 FULL ROUTE")
-            appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU: ${ms(p95(cpu.fullNs))} | GPU: ${ms(p95(gpu.fullNs))}")
+            appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU buffer: ${ms(p95(cpu.fullNs))} | CPU direct Bitmap: ${ms(p95(directBitmap.fullNs))} | GPU: ${ms(p95(gpu.fullNs))}")
             appendLine()
             appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL")
-            appendLine("Rust CPU: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
+            appendLine("Rust CPU buffer: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
+            appendLine("Rust CPU direct Bitmap: max delta ${directBitmapDiff.maxDelta} | pixels >1: ${directBitmapDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", directBitmapDiff.mean)}")
             appendLine("Rust GPU: max delta ${gpuDiff.maxDelta} | pixels >1: ${gpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuDiff.mean)}")
             appendLine()
             appendLine("METHOD")
-            appendLine("Rust uses Bitmap.copyPixelsToBuffer/copyPixelsFromBuffer bulk copies.")
+            appendLine("Rust CPU Buffer uses Bitmap.copyPixelsToBuffer/copyPixelsFromBuffer bulk copies.")
+            appendLine("Rust CPU Direct Bitmap uses Android NDK Bitmap lockPixels and row-stride-aware native processing.")
             appendLine("No Kotlin getPixels/setPixels or per-pixel channel conversion in timed Rust routes.")
             appendLine("CPU kernel timing excludes bitmap copies; full route includes both copies and output Bitmap creation.")
             appendLine("GPU full route includes upload, compute, readback and output Bitmap reconstruction.")
@@ -275,6 +302,7 @@ class EngineBenchmarkActivity : Activity() {
         }
         agslBitmap.recycle()
         cpuBitmap.recycle()
+        directBitmapOutput.recycle()
         gpuBitmap.recycle()
         source.recycle()
         return result
@@ -298,6 +326,16 @@ class EngineBenchmarkActivity : Activity() {
         val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(input) }
         return CpuResult(output, copyInNs, kernelNs, copyOutNs)
+    }
+
+    private fun runDirectBitmapRoute(source: Bitmap): DirectBitmapResult {
+        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val kernelNs = measureNanoTime {
+            check(NativePhotoEngine.nativeApplyGreyBitmap(source, output) == 0) {
+                "Rust NDK Bitmap GREY failed"
+            }
+        }
+        return DirectBitmapResult(output, kernelNs)
     }
 
     private fun runGpuRoute(source: Bitmap, session: GpuTextureSession): GpuResult {
