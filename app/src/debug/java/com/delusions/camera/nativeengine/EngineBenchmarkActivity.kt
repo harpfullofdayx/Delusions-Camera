@@ -232,11 +232,12 @@ class EngineBenchmarkActivity : Activity() {
         val warmCpu = RouteStats()
         val warmDirectBitmap = RouteStats()
         val warmGpu = RouteStats()
-        var cpuDiff: PixelDiff? = null
-        var directBitmapDiff: PixelDiff? = null
-        var gpuDiff: PixelDiff? = null
-        var gpuPboDiff: PixelDiff? = null
+        var cpuDiffResult: PixelDiff? = null
+        var directBitmapDiffResult: PixelDiff? = null
+        var gpuDiffResult: PixelDiff? = null
+        var gpuPboDiffResult: PixelDiff? = null
         var gpuInitNs = 0L
+        var poolInitNs = 0L
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
         gpuInitNs = System.nanoTime() - sessionStart
@@ -256,7 +257,7 @@ class EngineBenchmarkActivity : Activity() {
         progress("4/5 · Warm resource reuse pass…")
         val poolStartNs = System.nanoTime()
         val memoryPool = BenchmarkMemoryPool(width, height)
-        val poolInitNs = System.nanoTime() - poolStartNs
+        poolInitNs = System.nanoTime() - poolStartNs
         try {
             repeat(ROUNDS) { round ->
                 progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
@@ -374,19 +375,19 @@ class EngineBenchmarkActivity : Activity() {
 
             val files = mutableMapOf<String, File>()
             val cpuBitmap = runCpuRoute(source).bitmap
-            cpuDiff = compare(agslBitmap, cpuBitmap)
+            cpuDiffResult = compare(agslBitmap, cpuBitmap)
             files["RUST_CPU_BUFFER"] = saveOutput("RUST_CPU_BUFFER", cpuBitmap)
 
             val directBitmapOutput = runDirectBitmapRoute(source).bitmap
-            directBitmapDiff = compare(agslBitmap, directBitmapOutput)
+            directBitmapDiffResult = compare(agslBitmap, directBitmapOutput)
             files["RUST_CPU_DIRECT_BITMAP"] = saveOutput("RUST_CPU_DIRECT_BITMAP", directBitmapOutput)
 
             val gpuBitmap = runGpuRoute(source, session).bitmap
-            gpuDiff = compare(agslBitmap, gpuBitmap)
+            gpuDiffResult = compare(agslBitmap, gpuBitmap)
             files["RUST_GPU"] = saveOutput("RUST_GPU", gpuBitmap)
 
             val gpuPboBitmap = runGpuRoute(source, session, usePbo = true).bitmap
-            gpuPboDiff = compare(agslBitmap, gpuPboBitmap)
+            gpuPboDiffResult = compare(agslBitmap, gpuPboBitmap)
             files["RUST_GPU_PBO"] = saveOutput("RUST_GPU_PBO", gpuPboBitmap)
 
             files["AGSL"] = saveOutput("AGSL", agslBitmap)
@@ -399,13 +400,14 @@ class EngineBenchmarkActivity : Activity() {
             )
             source.recycle()
         } finally {
+            if (!source.isRecycled) source.recycle()
             session.close()
         }
 
-        val cpuDiff = requireNotNull(cpuDiff)
-        val directBitmapDiff = requireNotNull(directBitmapDiff)
-        val gpuDiff = requireNotNull(gpuDiff)
-        val gpuPboDiff = requireNotNull(gpuPboDiff)
+        val cpuDiff = requireNotNull(cpuDiffResult)
+        val directBitmapDiff = requireNotNull(directBitmapDiffResult)
+        val gpuDiff = requireNotNull(gpuDiffResult)
+        val gpuPboDiff = requireNotNull(gpuPboDiffResult)
 
         fun median(values: List<Long>): Long {
             val sorted = values.sorted()
@@ -491,7 +493,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("CPU kernel timing excludes bitmap copies; full route includes both copies and output Bitmap creation.")
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
             appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
-            appendLine("PBO route includes PBO allocation, fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
+            appendLine("PBO route includes fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
             appendLine("Warm pass reuses Rust direct buffers and output Bitmaps; AGSL retains its renderer-managed allocation path.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
