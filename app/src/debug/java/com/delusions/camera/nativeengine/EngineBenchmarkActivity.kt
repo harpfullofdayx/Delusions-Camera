@@ -192,19 +192,14 @@ class EngineBenchmarkActivity : Activity() {
      */
     private class BenchmarkMemoryPool(width: Int, height: Int) : AutoCloseable {
         private val byteCount = Math.multiplyExact(Math.multiplyExact(width, height), 4)
-        val cpuInput = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
-        val cpuOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val directBitmapOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val gpuInput = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
-        val gpuOutputBuffer = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
-        val gpuOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val gpuPboOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        // Routes run sequentially, so one input buffer, one output buffer and
+        // one output Bitmap can safely serve every Rust route.
+        val input = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        val output = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        val outputBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
         override fun close() {
-            cpuOutput.recycle()
-            directBitmapOutput.recycle()
-            gpuOutput.recycle()
-            gpuPboOutput.recycle()
+            outputBitmap.recycle()
         }
     }
 
@@ -258,6 +253,60 @@ class EngineBenchmarkActivity : Activity() {
                 progress("3/5 · Warm-up ${index + 1}/$WARMUPS: Rust GPU…")
                 runGpuRoute(source, session).bitmap.recycle()
             }
+
+        progress("4/5 · Warm resource reuse pass…")
+        val poolStartNs = System.nanoTime()
+        val memoryPool = BenchmarkMemoryPool(width, height)
+        val poolInitNs = System.nanoTime() - poolStartNs
+        try {
+            repeat(ROUNDS) { round ->
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
+                val agslNs = measureNanoTime {
+                    GpuLookRenderer.render(source, shader).recycle()
+                }
+                warmAgsl.fullNs += agslNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust CPU…")
+                val cpuResult: CpuResult
+                val cpuNs = measureNanoTime { cpuResult = runCpuRoute(source, memoryPool) }
+                warmCpu.fullNs += cpuNs
+                warmCpu.copyInNs += cpuResult.copyInNs
+                warmCpu.kernelNs += cpuResult.kernelNs
+                warmCpu.copyOutNs += cpuResult.copyOutNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust direct Bitmap…")
+                val directResult: DirectBitmapResult
+                val directNs = measureNanoTime {
+                    directResult = runDirectBitmapRoute(source, memoryPool)
+                }
+                warmDirectBitmap.fullNs += directNs
+                warmDirectBitmap.kernelNs += directResult.kernelNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU…")
+                val gpuResult: GpuResult
+                val gpuNs = measureNanoTime { gpuResult = runGpuRoute(source, session, memoryPool) }
+                warmGpu.fullNs += gpuNs
+                warmGpu.copyInNs += gpuResult.copyInNs
+                warmGpu.uploadNs += gpuResult.uploadNs
+                warmGpu.readbackNs += gpuResult.readbackNs
+                warmGpu.kernelNs += gpuResult.computeNs
+                warmGpu.copyOutNs += gpuResult.copyOutNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU PBO…")
+                val pboResult: GpuResult
+                val pboNs = measureNanoTime {
+                    pboResult = runGpuRoute(source, session, memoryPool, usePbo = true)
+                }
+                warmGpuPbo.fullNs += pboNs
+                warmGpuPbo.copyInNs += pboResult.copyInNs
+                warmGpuPbo.uploadNs += pboResult.uploadNs
+                warmGpuPbo.readbackNs += pboResult.readbackNs
+                warmGpuPbo.kernelNs += pboResult.computeNs
+                warmGpuPbo.copyOutNs += pboResult.copyOutNs
+            }
+        } finally {
+            memoryPool.close()
+        }
 
             repeat(ROUNDS) { round ->
                 progress("4/5 · Round ${round + 1}/$ROUNDS: AGSL…")
@@ -313,60 +362,6 @@ class EngineBenchmarkActivity : Activity() {
             }
         } finally {
             session.close()
-        }
-
-        progress("4/5 · Warm resource reuse pass…")
-        val poolStartNs = System.nanoTime()
-        val memoryPool = BenchmarkMemoryPool(width, height)
-        val poolInitNs = System.nanoTime() - poolStartNs
-        try {
-            repeat(ROUNDS) { round ->
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
-                val agslNs = measureNanoTime {
-                    GpuLookRenderer.render(source, shader).recycle()
-                }
-                warmAgsl.fullNs += agslNs
-
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust CPU…")
-                val cpuResult: CpuResult
-                val cpuNs = measureNanoTime { cpuResult = runCpuRoute(source, memoryPool) }
-                warmCpu.fullNs += cpuNs
-                warmCpu.copyInNs += cpuResult.copyInNs
-                warmCpu.kernelNs += cpuResult.kernelNs
-                warmCpu.copyOutNs += cpuResult.copyOutNs
-
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust direct Bitmap…")
-                val directResult: DirectBitmapResult
-                val directNs = measureNanoTime {
-                    directResult = runDirectBitmapRoute(source, memoryPool)
-                }
-                warmDirectBitmap.fullNs += directNs
-                warmDirectBitmap.kernelNs += directResult.kernelNs
-
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU…")
-                val gpuResult: GpuResult
-                val gpuNs = measureNanoTime { gpuResult = runGpuRoute(source, session, memoryPool) }
-                warmGpu.fullNs += gpuNs
-                warmGpu.copyInNs += gpuResult.copyInNs
-                warmGpu.uploadNs += gpuResult.uploadNs
-                warmGpu.readbackNs += gpuResult.readbackNs
-                warmGpu.kernelNs += gpuResult.computeNs
-                warmGpu.copyOutNs += gpuResult.copyOutNs
-
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU PBO…")
-                val pboResult: GpuResult
-                val pboNs = measureNanoTime {
-                    pboResult = runGpuRoute(source, session, memoryPool, usePbo = true)
-                }
-                warmGpuPbo.fullNs += pboNs
-                warmGpuPbo.copyInNs += pboResult.copyInNs
-                warmGpuPbo.uploadNs += pboResult.uploadNs
-                warmGpuPbo.readbackNs += pboResult.readbackNs
-                warmGpuPbo.kernelNs += pboResult.computeNs
-                warmGpuPbo.copyOutNs += pboResult.copyOutNs
-            }
-        } finally {
-            memoryPool.close()
         }
 
         progress("5/5 · Checking pixel parity…")
@@ -595,7 +590,7 @@ class EngineBenchmarkActivity : Activity() {
         val width = source.width
         val height = source.height
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
-        val input = pool?.cpuInput ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val input = pool?.input ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
             input.clear()
             source.copyPixelsToBuffer(input)
@@ -607,7 +602,7 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         input.position(0)
-        val output = pool?.cpuOutput ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val output = pool?.outputBitmap ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(input) }
         return CpuResult(output, copyInNs, kernelNs, copyOutNs)
     }
@@ -616,7 +611,7 @@ class EngineBenchmarkActivity : Activity() {
         source: Bitmap,
         pool: BenchmarkMemoryPool? = null
     ): DirectBitmapResult {
-        val output = pool?.directBitmapOutput
+        val output = pool?.outputBitmap
             ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val kernelNs = measureNanoTime {
             check(NativePhotoEngine.nativeApplyGreyBitmap(source, output) == 0) {
@@ -635,27 +630,22 @@ class EngineBenchmarkActivity : Activity() {
         val width = source.width
         val height = source.height
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
-        val input = pool?.gpuInput ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val input = pool?.input ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
             source.copyPixelsToBuffer(input)
             input.position(0)
         }
         val uploadNs = measureNanoTime { session.upload(input) }
         val computeNs = measureNanoTime { session.applyGrey() }
-        val outputBuffer = pool?.gpuOutputBuffer
+        val outputBuffer = pool?.output
             ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val readbackNs = measureNanoTime {
             outputBuffer.clear()
             if (usePbo) session.readbackPbo(outputBuffer) else session.readback(outputBuffer)
         }
         outputBuffer.position(0)
-        val output = if (pool == null) {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        } else if (usePbo) {
-            pool.gpuPboOutput
-        } else {
-            pool.gpuOutput
-        }
+        val output = pool?.outputBitmap
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(outputBuffer) }
         return GpuResult(output, copyInNs, uploadNs, computeNs, readbackNs, copyOutNs)
     }
