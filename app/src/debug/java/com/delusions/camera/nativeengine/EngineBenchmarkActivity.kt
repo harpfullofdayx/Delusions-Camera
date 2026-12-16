@@ -186,6 +186,26 @@ class EngineBenchmarkActivity : Activity() {
         val kernelNs: Long
     )
 
+    /**
+     * Reusable per-resolution resources for the warm route. The pool is scoped
+     * to one benchmark run and never shared with production camera processing.
+     */
+    private class BenchmarkMemoryPool(width: Int, height: Int) : AutoCloseable {
+        private val byteCount = Math.multiplyExact(Math.multiplyExact(width, height), 4)
+        val cpuInput = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        val cpuOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val directBitmapOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val gpuInput = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        val gpuOutputBuffer = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
+        val gpuOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+
+        override fun close() {
+            cpuOutput.recycle()
+            directBitmapOutput.recycle()
+            gpuOutput.recycle()
+        }
+    }
+
     private fun benchmark(uri: android.net.Uri, progress: (String) -> Unit): String {
         progress("1/5 · Decoding source…")
         val source = contentResolver.openInputStream(uri).use { stream ->
@@ -209,6 +229,10 @@ class EngineBenchmarkActivity : Activity() {
         val cpu = RouteStats()
         val directBitmap = RouteStats()
         val gpu = RouteStats()
+        val warmAgsl = RouteStats()
+        val warmCpu = RouteStats()
+        val warmDirectBitmap = RouteStats()
+        val warmGpu = RouteStats()
         var lastAgsl: Bitmap? = null
         var lastCpu: Bitmap? = null
         var lastDirectBitmap: Bitmap? = null
@@ -272,6 +296,48 @@ class EngineBenchmarkActivity : Activity() {
             session.close()
         }
 
+        progress("4/5 · Warm resource reuse pass…")
+        val poolStartNs = System.nanoTime()
+        val memoryPool = BenchmarkMemoryPool(width, height)
+        val poolInitNs = System.nanoTime() - poolStartNs
+        try {
+            repeat(ROUNDS) { round ->
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
+                val agslNs = measureNanoTime {
+                    GpuLookRenderer.render(source, shader).recycle()
+                }
+                warmAgsl.fullNs += agslNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust CPU…")
+                val cpuResult: CpuResult
+                val cpuNs = measureNanoTime { cpuResult = runCpuRoute(source, memoryPool) }
+                warmCpu.fullNs += cpuNs
+                warmCpu.copyInNs += cpuResult.copyInNs
+                warmCpu.kernelNs += cpuResult.kernelNs
+                warmCpu.copyOutNs += cpuResult.copyOutNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust direct Bitmap…")
+                val directResult: DirectBitmapResult
+                val directNs = measureNanoTime {
+                    directResult = runDirectBitmapRoute(source, memoryPool)
+                }
+                warmDirectBitmap.fullNs += directNs
+                warmDirectBitmap.kernelNs += directResult.kernelNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU…")
+                val gpuResult: GpuResult
+                val gpuNs = measureNanoTime { gpuResult = runGpuRoute(source, session, memoryPool) }
+                warmGpu.fullNs += gpuNs
+                warmGpu.copyInNs += gpuResult.copyInNs
+                warmGpu.uploadNs += gpuResult.uploadNs
+                warmGpu.readbackNs += gpuResult.readbackNs
+                warmGpu.kernelNs += gpuResult.computeNs
+                warmGpu.copyOutNs += gpuResult.copyOutNs
+            }
+        } finally {
+            memoryPool.close()
+        }
+
         progress("5/5 · Checking pixel parity…")
         val agslBitmap = requireNotNull(lastAgsl)
         val cpuBitmap = requireNotNull(lastCpu)
@@ -307,6 +373,18 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GLES renderer: ${session.glesRenderer}")
             appendLine("GLES version: ${session.glesVersion}")
             appendLine("GLES context/init: ${ms(gpuInitNs)} (separate)")
+            appendLine("Warm memory-pool allocation: ${ms(poolInitNs)} (separate)")
+            appendLine()
+            appendLine("COLD FULL ROUTE · PER-CALL BUFFERS/BITMAPS ALLOCATED")
+            appendLine("AGSL: ${ms(agslMedian)} | Rust CPU Buffer: ${ms(cpuMedian)} | Rust Direct Bitmap: ${ms(directBitmapMedian)} | Rust GPU: ${ms(gpuMedian)}")
+            appendLine("Note: GLES context, shader, texture and framebuffer are shared/warm in both passes.")
+            appendLine()
+            appendLine("WARM FULL ROUTE · REUSED RUST BUFFERS + OUTPUT BITMAPS")
+            appendLine("AGSL (renderer-managed allocations): ${ms(median(warmAgsl.fullNs))}")
+            appendLine("Rust CPU · DirectBuffer: ${ms(median(warmCpu.fullNs))}")
+            appendLine("Rust CPU · Direct Bitmap: ${ms(median(warmDirectBitmap.fullNs))}")
+            appendLine("Rust GLES GPU: ${ms(median(warmGpu.fullNs))}")
+            appendLine("Warm P95 · AGSL: ${ms(p95(warmAgsl.fullNs))} | CPU Buffer: ${ms(p95(warmCpu.fullNs))} | Direct Bitmap: ${ms(p95(warmDirectBitmap.fullNs))} | GPU: ${ms(p95(warmGpu.fullNs))}")
             appendLine()
             appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
             appendLine("Production AGSL: ${ms(agslMedian)}")
@@ -348,7 +426,9 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("CPU kernel timing excludes bitmap copies; full route includes both copies and output Bitmap creation.")
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
             appendLine("GPU dispatch timing is CPU submission time; completion is included in synchronous readback timing.")
-            appendLine("JPEG decode/EXIF/encode excluded equally. Run 3 times on a cool device and compare medians.")
+            appendLine("Warm pass reuses Rust direct buffers and output Bitmaps; AGSL retains its renderer-managed allocation path.")
+            appendLine("PNG encoding and saving are excluded from all route timings.")
+            appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
         val outputStamp = System.currentTimeMillis()
         lastOutputFiles = listOf(
@@ -467,11 +547,14 @@ class EngineBenchmarkActivity : Activity() {
         }
     }
 
-    private fun runCpuRoute(source: Bitmap): CpuResult {
+    private fun runCpuRoute(
+        source: Bitmap,
+        pool: BenchmarkMemoryPool? = null
+    ): CpuResult {
         val width = source.width
         val height = source.height
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
-        val input = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val input = pool?.cpuInput ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
             source.copyPixelsToBuffer(input)
             input.position(0)
@@ -482,13 +565,17 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         input.position(0)
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val output = pool?.cpuOutput ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(input) }
         return CpuResult(output, copyInNs, kernelNs, copyOutNs)
     }
 
-    private fun runDirectBitmapRoute(source: Bitmap): DirectBitmapResult {
-        val output = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+    private fun runDirectBitmapRoute(
+        source: Bitmap,
+        pool: BenchmarkMemoryPool? = null
+    ): DirectBitmapResult {
+        val output = pool?.directBitmapOutput
+            ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
         val kernelNs = measureNanoTime {
             check(NativePhotoEngine.nativeApplyGreyBitmap(source, output) == 0) {
                 "Rust NDK Bitmap GREY failed"
@@ -497,21 +584,26 @@ class EngineBenchmarkActivity : Activity() {
         return DirectBitmapResult(output, kernelNs)
     }
 
-    private fun runGpuRoute(source: Bitmap, session: GpuTextureSession): GpuResult {
+    private fun runGpuRoute(
+        source: Bitmap,
+        session: GpuTextureSession,
+        pool: BenchmarkMemoryPool? = null
+    ): GpuResult {
         val width = source.width
         val height = source.height
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
-        val input = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val input = pool?.gpuInput ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
             source.copyPixelsToBuffer(input)
             input.position(0)
         }
         val uploadNs = measureNanoTime { session.upload(input) }
         val computeNs = measureNanoTime { session.applyGrey() }
-        val outputBuffer = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val outputBuffer = pool?.gpuOutputBuffer
+            ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val readbackNs = measureNanoTime { session.readback(outputBuffer) }
         outputBuffer.position(0)
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val output = pool?.gpuOutput ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(outputBuffer) }
         return GpuResult(output, copyInNs, uploadNs, computeNs, readbackNs, copyOutNs)
     }
