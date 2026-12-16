@@ -9,9 +9,6 @@ import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
 import com.delusions.camera.ui.components.FocusExposureLockControls
 import com.delusions.camera.ui.components.CameraControlDeck
-import androidx.camera.camera2.interop.Camera2CameraControl
-import androidx.camera.camera2.interop.CaptureRequestOptions
-import android.hardware.camera2.CaptureRequest
 import androidx.compose.ui.geometry.Offset
 
 import android.Manifest
@@ -928,9 +925,24 @@ private fun CameraPreview(
             onCaptureReady(null)
         }
     }
-    var focusLocked by remember { mutableStateOf(false) }
-    var exposureLocked by remember { mutableStateOf(false) }
     var lastFocusOffset by remember { mutableStateOf<Offset?>(null) }
+
+    fun applyMeteringLocks(lockAf: Boolean, lockAe: Boolean): Boolean {
+        val cam = camera ?: return false
+        val view = previewView ?: return false
+        val offset = lastFocusOffset ?: return false
+        if (!lockAf && !lockAe) {
+            cam.cameraControl.cancelFocusAndMetering()
+            return true
+        }
+        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
+        val flags = (if (lockAf) FocusMeteringAction.FLAG_AF else 0) or
+            (if (lockAe) FocusMeteringAction.FLAG_AE else 0)
+        val action = FocusMeteringAction.Builder(point, flags).disableAutoCancel().build()
+        if (!cam.cameraInfo.isFocusMeteringSupported(action)) return false
+        cam.cameraControl.startFocusAndMetering(action)
+        return true
+    }
 
     // v0.1.1 layout fix kept: preview and overlays share one root Box that receives the caller's modifier.
     Box(
@@ -946,7 +958,6 @@ private fun CameraPreview(
                         cameraState.focusTap = offset
                         if (focusLocked || exposureLocked) {
                             runCatching { cam.cameraControl.cancelFocusAndMetering() }
-                            runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false).build()) }
                             focusLocked = false
                             exposureLocked = false
                         }
@@ -1033,47 +1044,22 @@ private fun CameraPreview(
                 val view = previewView
                 val offset = lastFocusOffset
                 if (cam != null && view != null && offset != null) {
-                    if (focusLocked) {
-                        runCatching { cam.cameraControl.cancelFocusAndMetering() }
-                        focusLocked = false
-                    } else {
-                        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
-                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).disableAutoCancel().build()
-                        if (cam.cameraInfo.isFocusMeteringSupported(action)) {
-                            cam.cameraControl.startFocusAndMetering(action)
-                            focusLocked = true
-                            cameraState.focusTap = offset
-                        }
+                    val next = !focusLocked
+                    if (applyMeteringLocks(next, exposureLocked)) {
+                        focusLocked = next
+                        cameraState.focusTap = offset
                     }
                 }
             },
             onExposureLock = {
-                val cam = camera
-                if (cam != null) {
-                    val next = !exposureLocked
-                    val result = runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, next).build()) }
-                    if (result.isSuccess) exposureLocked = next
-                }
+                val next = !exposureLocked
+                if (applyMeteringLocks(focusLocked, next)) exposureLocked = next
             },
             onCombinedLock = {
-                val cam = camera
-                val view = previewView
-                val offset = lastFocusOffset
-                if (cam != null && view != null && offset != null) {
-                    val next = !(focusLocked && exposureLocked)
-                    val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
-                    if (next) {
-                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).disableAutoCancel().build()
-                        if (cam.cameraInfo.isFocusMeteringSupported(action)) {
-                            cam.cameraControl.startFocusAndMetering(action)
-                            focusLocked = true
-                        }
-                    } else {
-                        runCatching { cam.cameraControl.cancelFocusAndMetering() }
-                        focusLocked = false
-                    }
-                    val result = runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, next).build()) }
-                    if (result.isSuccess) exposureLocked = next
+                val next = !(focusLocked && exposureLocked)
+                if (applyMeteringLocks(next, next)) {
+                    focusLocked = next
+                    exposureLocked = next
                 }
             }
         )
@@ -1138,7 +1124,6 @@ private fun CameraPreview(
             onDispose {
                 zoomLiveData.removeObserver(observer)
                 runCatching { cam.cameraControl.cancelFocusAndMetering() }
-                runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false).build()) }
             }
         }
     }
