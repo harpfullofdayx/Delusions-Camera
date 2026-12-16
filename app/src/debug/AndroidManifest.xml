@@ -4,10 +4,6 @@
             android:name="com.delusions.camera.nativeengine.RustGpuPrototypeActivity"
             android:exported="true"
             android:label="Rust GPU Prototype">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
         </activity>
         <activity
             android:name="com.delusions.camera.nativeengine.DissolvePipelineBenchmarkActivity"
@@ -21,11 +17,6 @@
         <activity
             android:name="com.delusions.camera.nativeengine.EngineBenchmarkActivity"
             android:exported="true"
-            android:label="DELUSIONS Engine Benchmark">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:label="DELUSIONS Engine Benchmark" />
     </application>
 </manifest>
