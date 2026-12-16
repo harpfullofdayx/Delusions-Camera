@@ -282,6 +282,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         check(display != EGL14.EGL_NO_DISPLAY)
         val versions = IntArray(2)
         check(EGL14.eglInitialize(display, versions, 0, versions, 1))
+        check(EGL14.eglBindAPI(EGL14.EGL_OPENGL_ES_API))
         val attrs = intArrayOf(
             EGL14.EGL_RENDERABLE_TYPE, 0x0040,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT,
