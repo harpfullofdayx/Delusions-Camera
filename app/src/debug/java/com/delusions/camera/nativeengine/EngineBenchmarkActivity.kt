@@ -604,7 +604,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
             appendLine("PBO route includes fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
             appendLine("HardwareBuffer route renders the source Bitmap into an ImageReader buffer, imports it through EGLImage, computes in place, then reads back to a Bitmap. Source render, EGLImage import, compute and readback are all included.")
-            appendLine("Warm pass reuses the AGSL HardwareRenderer/ImageReader session, HardwareBuffer source session, and Rust direct buffers/output Bitmap.")
+            appendLine("Warm pass reuses AGSL HardwareRenderer/ImageReader and HardwareBuffer source sessions, plus Rust direct buffers/output Bitmap.")
+            appendLine("AGSL still allocates/copies its mutable output Bitmap per frame; that renderer API has no caller-provided output target.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
