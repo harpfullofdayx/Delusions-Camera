@@ -222,6 +222,7 @@ class EngineBenchmarkActivity : Activity() {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             })
         } ?: error("Decode failed")
+        require(GpuLookRenderer.isSupported()) { "AGSL still renderer requires Android 13+" }
         require(source.config == Bitmap.Config.ARGB_8888) { "Source must be ARGB_8888" }
         require(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
             "Raw RGBA benchmark path currently requires little-endian Android"
@@ -289,7 +290,6 @@ class EngineBenchmarkActivity : Activity() {
             }
 
             progress("4/5 · Warm resource reuse pass…")
-            check(GpuLookRenderer.isSupported()) { "AGSL still renderer requires Android 13+" }
             val agslSessionStartNs = System.nanoTime()
             val agslSession = GpuLookRenderer.Session(source, shader)
             agslSessionInitNs = System.nanoTime() - agslSessionStartNs
