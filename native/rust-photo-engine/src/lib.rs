@@ -255,7 +255,6 @@ fn process(
     }
 }
 
-
 // Android NDK Bitmap access. This path keeps pixels in Bitmap-owned memory and
 // avoids allocating/copying through a Java DirectByteBuffer.
 #[cfg(target_os = "android")]
@@ -286,10 +285,7 @@ unsafe extern "C" {
         bitmap: jni::sys::jobject,
         pixels: *mut *mut std::ffi::c_void,
     ) -> i32;
-    fn AndroidBitmap_unlockPixels(
-        env: *mut jni::sys::JNIEnv,
-        bitmap: jni::sys::jobject,
-    ) -> i32;
+    fn AndroidBitmap_unlockPixels(env: *mut jni::sys::JNIEnv, bitmap: jni::sys::jobject) -> i32;
 }
 
 #[cfg(target_os = "android")]
@@ -323,8 +319,7 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
     };
 
     let info_ok = unsafe {
-        AndroidBitmap_getInfo(raw_env, input_raw, &mut input_info)
-            == ANDROID_BITMAP_RESULT_SUCCESS
+        AndroidBitmap_getInfo(raw_env, input_raw, &mut input_info) == ANDROID_BITMAP_RESULT_SUCCESS
             && AndroidBitmap_getInfo(raw_env, output_raw, &mut output_info)
                 == ANDROID_BITMAP_RESULT_SUCCESS
     };
