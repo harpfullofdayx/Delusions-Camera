@@ -240,6 +240,7 @@ class DissolvePipelineBenchmarkActivity : Activity() {
     }
 
     private fun runLookBenchmark(file: File): String {
+        check(GpuLookRenderer.isSupported()) { "AGSL benchmark requires Android 13 or newer" }
         val source = decodeUpright(file)
         val agslInitStart = System.nanoTime()
         val agsl = AgslDissolveRunner(source, shader)
@@ -360,6 +361,7 @@ class DissolvePipelineBenchmarkActivity : Activity() {
     }
 
     private fun runFullPipeline(file: File): String {
+        check(GpuLookRenderer.isSupported()) { "AGSL benchmark requires Android 13 or newer" }
         val probe = decodeUpright(file)
         val glesInitStart = System.nanoTime()
         val gles = GlesDissolveRunner(probe.width, probe.height)
