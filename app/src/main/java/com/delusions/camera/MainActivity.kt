@@ -565,22 +565,59 @@ private fun DelusionsApp() {
                                             if (cameraState.hasFlash) readyCapture.flashMode = cameraState.flash.imageCaptureMode
                                             val look = lookState.look
                                             if (photoFormat == "PNG") {
-                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.PNG, metadataOptions, onStatus = reportCaptureStatus,
-                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } })
+                                                LookPhotoSaver.capture(
+                                                    context = context,
+                                                    imageCapture = readyCapture,
+                                                    look = look,
+                                                    noExif = noExif,
+                                                    jpegQuality = jpegQuality,
+                                                    adjustments = adjustments,
+                                                    outputFormat = Bitmap.CompressFormat.PNG,
+                                                    metadataOptions = metadataOptions,
+                                                    previewWidth = previewReferenceWidth,
+                                                    previewHeight = previewReferenceHeight,
+                                                    onStatus = reportCaptureStatus,
+                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
+                                                )
                                             } else if (photoFormat == "HEIF") {
-                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.JPEG, outputHeif = true, metadataOptions = metadataOptions, onStatus = reportCaptureStatus,
-                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } })
+                                                LookPhotoSaver.capture(
+                                                    context = context,
+                                                    imageCapture = readyCapture,
+                                                    look = look,
+                                                    noExif = noExif,
+                                                    jpegQuality = jpegQuality,
+                                                    adjustments = adjustments,
+                                                    outputFormat = Bitmap.CompressFormat.JPEG,
+                                                    outputHeif = true,
+                                                    metadataOptions = metadataOptions,
+                                                    previewWidth = previewReferenceWidth,
+                                                    previewHeight = previewReferenceHeight,
+                                                    onStatus = reportCaptureStatus,
+                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
+                                                )
                                             } else if (look == Look.NONE && adjustments.isDefault && !noExif && metadataOptions.isFull) {
                                                 takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
                                             } else {
-                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.JPEG, metadataOptions = metadataOptions, onStatus = reportCaptureStatus,
+                                                LookPhotoSaver.capture(
+                                                    context = context,
+                                                    imageCapture = readyCapture,
+                                                    look = look,
+                                                    noExif = noExif,
+                                                    jpegQuality = jpegQuality,
+                                                    adjustments = adjustments,
+                                                    outputFormat = Bitmap.CompressFormat.JPEG,
+                                                    metadataOptions = metadataOptions,
+                                                    previewWidth = previewReferenceWidth,
+                                                    previewHeight = previewReferenceHeight,
+                                                    onStatus = reportCaptureStatus,
                                                     onProgress = { stage, value ->
                                                         if (captureInProgress) {
                                                             processingStage = stage
                                                             processingProgress = value
                                                             DebugLog.perf("PROCESSING", "$stage ${(value * 100).toInt()}%")
                                                         }
-                                                    })
+                                                    }
+                                                )
                                             }
                                         }
                                     }
@@ -990,7 +1027,7 @@ private fun CameraPreview(
             focusLocked = focusLocked,
             exposureLocked = exposureLocked,
             enabled = camera != null && lastFocusOffset != null,
-            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
             onFocusLock = {
                 val cam = camera
                 val view = previewView
@@ -1070,6 +1107,13 @@ private fun CameraPreview(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
+    }
+
+    LaunchedEffect(camera) {
+        focusLocked = false
+        exposureLocked = false
+        lastFocusOffset = null
+        cameraState.focusTap = null
     }
 
     LaunchedEffect(cameraState.focusTap, focusLocked, exposureLocked) {
