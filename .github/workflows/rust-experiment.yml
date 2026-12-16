@@ -18,7 +18,7 @@ on:
       - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
 permissions:
-  contents: write
+  contents: read
 jobs:
   rust-tests:
     name: Rust unit tests
