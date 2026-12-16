@@ -188,6 +188,15 @@ class EngineBenchmarkActivity : Activity() {
         val kernelNs: Long
     )
 
+    private data class HardwareBufferResult(
+        val bitmap: Bitmap,
+        val sourceNs: Long,
+        val importNs: Long,
+        val computeNs: Long,
+        val readbackNs: Long,
+        val copyOutNs: Long
+    )
+
     /**
      * Reusable per-resolution resources for the warm route. The pool is scoped
      * to one benchmark run and never shared with production camera processing.
@@ -234,6 +243,12 @@ class EngineBenchmarkActivity : Activity() {
         val warmCpu = RouteStats()
         val warmDirectBitmap = RouteStats()
         val warmGpu = RouteStats()
+        val hardwareBuffer = RouteStats()
+        val warmHardwareBuffer = RouteStats()
+        var hardwareBufferDiffResult: PixelDiff? = null
+        var hardwareBufferSession: GpuLookRenderer.HardwareBufferSourceSession? = null
+        var hardwareBufferStatus = "UNAVAILABLE · required EGL extensions not present"
+        var hardwareBufferInitNs = 0L
         var cpuDiffResult: PixelDiff? = null
         var directBitmapDiffResult: PixelDiff? = null
         var gpuDiffResult: PixelDiff? = null
@@ -255,6 +270,22 @@ class EngineBenchmarkActivity : Activity() {
                 runDirectBitmapRoute(source).bitmap.recycle()
                 progress("3/5 · Warm-up ${index + 1}/$WARMUPS: Rust GPU…")
                 runGpuRoute(source, session).bitmap.recycle()
+            }
+
+            if (Build.VERSION.SDK_INT >= 29 && session.supportsHardwareBuffer) {
+                val initStart = System.nanoTime()
+                runCatching {
+                    val sourceSession = GpuLookRenderer.HardwareBufferSourceSession(source)
+                    hardwareBufferSession = sourceSession
+                    val probe = runHardwareBufferRoute(source, sourceSession, session)
+                    probe.bitmap.recycle()
+                    hardwareBufferStatus = "AVAILABLE · EGLImage import"
+                }.onFailure { error ->
+                    hardwareBufferSession?.close()
+                    hardwareBufferSession = null
+                    hardwareBufferStatus = "UNAVAILABLE · ${error.javaClass.simpleName}: ${error.message}"
+                }
+                hardwareBufferInitNs = System.nanoTime() - initStart
             }
 
             progress("4/5 · Warm resource reuse pass…")
@@ -313,6 +344,19 @@ class EngineBenchmarkActivity : Activity() {
                 warmGpuPbo.readbackNs += pboResult.readbackNs
                 warmGpuPbo.kernelNs += pboResult.computeNs
                 warmGpuPbo.copyOutNs += pboResult.copyOutNs
+
+                hardwareBufferSession?.let { sourceSession ->
+                    val result: HardwareBufferResult
+                    val elapsed = measureNanoTime {
+                        result = runHardwareBufferRoute(source, sourceSession, session, memoryPool)
+                    }
+                    warmHardwareBuffer.fullNs += elapsed
+                    warmHardwareBuffer.copyInNs += result.sourceNs
+                    warmHardwareBuffer.uploadNs += result.importNs
+                    warmHardwareBuffer.kernelNs += result.computeNs
+                    warmHardwareBuffer.readbackNs += result.readbackNs
+                    warmHardwareBuffer.copyOutNs += result.copyOutNs
+                }
                     }
                 } finally {
                     memoryPool.close()
@@ -369,6 +413,20 @@ class EngineBenchmarkActivity : Activity() {
                 gpuPbo.kernelNs += gpuPboResult.computeNs
                 gpuPbo.copyOutNs += gpuPboResult.copyOutNs
                 gpuPboResult.bitmap.recycle()
+
+                hardwareBufferSession?.let { sourceSession ->
+                    val result: HardwareBufferResult
+                    val elapsed = measureNanoTime {
+                        result = runHardwareBufferRoute(source, sourceSession, session)
+                    }
+                    hardwareBuffer.fullNs += elapsed
+                    hardwareBuffer.copyInNs += result.sourceNs
+                    hardwareBuffer.uploadNs += result.importNs
+                    hardwareBuffer.kernelNs += result.computeNs
+                    hardwareBuffer.readbackNs += result.readbackNs
+                    hardwareBuffer.copyOutNs += result.copyOutNs
+                    result.bitmap.recycle()
+                }
             }
 
             progress("5/5 · Validation and PNG output pass…")
@@ -405,6 +463,13 @@ class EngineBenchmarkActivity : Activity() {
             gpuPboDiffResult = compare(agslBitmap, gpuPboBitmap)
             files["RUST_GPU_PBO"] = saveOutput("RUST_GPU_PBO", gpuPboBitmap)
 
+            hardwareBufferSession?.let { sourceSession ->
+                val hbBitmap = runHardwareBufferRoute(source, sourceSession, session).bitmap
+                hardwareBufferDiffResult = compare(agslBitmap, hbBitmap)
+                files["RUST_GPU_HARDWAREBUFFER"] =
+                    saveOutput("RUST_GPU_HARDWAREBUFFER", hbBitmap)
+            }
+
             files["AGSL"] = saveOutput("AGSL", agslBitmap)
             lastOutputFiles = listOf(
                 requireNotNull(files["AGSL"]),
@@ -412,10 +477,11 @@ class EngineBenchmarkActivity : Activity() {
                 requireNotNull(files["RUST_CPU_DIRECT_BITMAP"]),
                 requireNotNull(files["RUST_GPU"]),
                 requireNotNull(files["RUST_GPU_PBO"])
-            )
+            ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"])
             source.recycle()
         } finally {
             if (!source.isRecycled) source.recycle()
+            hardwareBufferSession?.close()
             session.close()
         }
 
@@ -423,6 +489,7 @@ class EngineBenchmarkActivity : Activity() {
         val directBitmapDiff = requireNotNull(directBitmapDiffResult)
         val gpuDiff = requireNotNull(gpuDiffResult)
         val gpuPboDiff = requireNotNull(gpuPboDiffResult)
+        val hardwareBufferDiff = hardwareBufferDiffResult
 
         fun median(values: List<Long>): Long {
             val sorted = values.sorted()
@@ -648,6 +715,37 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         return DirectBitmapResult(output, kernelNs)
+    }
+
+    private fun runHardwareBufferRoute(
+        source: Bitmap,
+        sourceSession: GpuLookRenderer.HardwareBufferSourceSession,
+        session: GpuTextureSession,
+        pool: BenchmarkMemoryPool? = null
+    ): HardwareBufferResult {
+        lateinit var image: android.media.Image
+        val sourceNs = measureNanoTime { image = sourceSession.render() }
+        val bytes = Math.multiplyExact(Math.multiplyExact(source.width, source.height), 4)
+        val outputBuffer = pool?.output
+            ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        outputBuffer.clear()
+        val timings = image.use {
+            val hardwareBuffer = it.hardwareBuffer
+                ?: error("ImageReader did not expose a HardwareBuffer")
+            session.processHardwareBuffer(hardwareBuffer, outputBuffer)
+        }
+        outputBuffer.position(0)
+        val output = pool?.outputBitmap
+            ?: Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+        val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(outputBuffer) }
+        return HardwareBufferResult(
+            output,
+            sourceNs,
+            timings.importNs,
+            timings.computeNs,
+            timings.readbackNs,
+            copyOutNs
+        )
     }
 
     private fun runGpuRoute(
