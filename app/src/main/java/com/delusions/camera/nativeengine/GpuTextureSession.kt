@@ -28,6 +28,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     private var program = 0
     private var pixelPackBuffer = 0
     private var hardwareTexture = 0
+    private var hardwareOutputTexture = 0
     private var hardwareProgram = 0
     private var closed = false
     var supportsHardwareBuffer: Boolean = false
@@ -163,23 +164,27 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             checkGl("HardwareBuffer EGLImage import")
             val importNs = System.nanoTime() - importStart
 
+            if (hardwareOutputTexture == 0) hardwareOutputTexture = createTexture()
             GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
-            attachTextureToFramebuffer(hardwareTexture)
+            attachTextureToFramebuffer(hardwareOutputTexture)
             check(
                 GLES31.glCheckFramebufferStatus(GLES31.GL_FRAMEBUFFER) ==
                     GLES31.GL_FRAMEBUFFER_COMPLETE
-            ) { "HardwareBuffer framebuffer is incomplete" }
+            ) { "HardwareBuffer output framebuffer is incomplete" }
 
             if (hardwareProgram == 0) hardwareProgram = createHardwareProgram()
             GLES31.glUseProgram(hardwareProgram)
+            GLES31.glActiveTexture(GLES31.GL_TEXTURE0)
+            GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, hardwareTexture)
+            GLES31.glUniform1i(GLES31.glGetUniformLocation(hardwareProgram, "uSource"), 0)
             GLES31.glBindImageTexture(
                 0,
-                hardwareTexture,
+                hardwareOutputTexture,
                 0,
                 false,
                 0,
-                GLES31.GL_READ_WRITE,
-                GLES31.GL_RGBA8
+                GLES31.GL_WRITE_ONLY,
+                GLES31.GL_R32UI
             )
             val computeStart = System.nanoTime()
             GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
@@ -187,7 +192,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
                     GLES31.GL_FRAMEBUFFER_BARRIER_BIT
             )
-            checkGl("HardwareBuffer GREY compute")
+            checkGl("HardwareBuffer sampler → R32UI GREY compute")
             val computeNs = System.nanoTime() - computeStart
 
             val readbackStart = System.nanoTime()
@@ -196,8 +201,8 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 0,
                 width,
                 height,
-                GLES31.GL_RGBA,
-                GLES31.GL_UNSIGNED_BYTE,
+                GLES31.GL_RED_INTEGER,
+                GLES31.GL_UNSIGNED_INT,
                 output
             )
             checkGl("HardwareBuffer readback")
@@ -322,20 +327,22 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     private fun createHardwareProgram(): Int {
         val source = """#version 310 es
             layout(local_size_x=16, local_size_y=16) in;
-            layout(rgba8, binding=0) uniform highp image2D uImage;
+            uniform highp sampler2D uSource;
+            layout(r32ui, binding=0) uniform highp writeonly uimage2D uOutput;
 
             void main() {
                 ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-                ivec2 s = imageSize(uImage);
+                ivec2 s = textureSize(uSource, 0);
                 if (p.x >= s.x || p.y >= s.y) return;
 
-                vec4 color = imageLoad(uImage, p);
+                vec4 color = texelFetch(uSource, p, 0);
                 uint r = uint(floor(clamp(color.r, 0.0, 1.0) * 255.0 + 0.5));
                 uint g = uint(floor(clamp(color.g, 0.0, 1.0) * 255.0 + 0.5));
                 uint b = uint(floor(clamp(color.b, 0.0, 1.0) * 255.0 + 0.5));
+                uint a = uint(floor(clamp(color.a, 0.0, 1.0) * 255.0 + 0.5));
                 uint y = (2126u * r + 7152u * g + 722u * b + 5000u) / 10000u;
-                float grey = float(y) / 255.0;
-                imageStore(uImage, p, vec4(grey, grey, grey, color.a));
+                uint packed = y | (y << 8u) | (y << 16u) | (a << 24u);
+                imageStore(uOutput, p, uvec4(packed, 0u, 0u, 0u));
             }"""
         val shader = GLES31.glCreateShader(GLES31.GL_COMPUTE_SHADER)
         GLES31.glShaderSource(shader, source)
@@ -453,6 +460,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             if (program != 0) GLES31.glDeleteProgram(program)
             if (hardwareProgram != 0) GLES31.glDeleteProgram(hardwareProgram)
             if (hardwareTexture != 0) GLES31.glDeleteTextures(1, intArrayOf(hardwareTexture), 0)
+            if (hardwareOutputTexture != 0) GLES31.glDeleteTextures(1, intArrayOf(hardwareOutputTexture), 0)
             if (pixelPackBuffer != 0) GLES30.glDeleteBuffers(1, intArrayOf(pixelPackBuffer), 0)
             if (framebuffer != 0) GLES31.glDeleteFramebuffers(1, intArrayOf(framebuffer), 0)
             if (texture != 0) GLES31.glDeleteTextures(1, intArrayOf(texture), 0)
