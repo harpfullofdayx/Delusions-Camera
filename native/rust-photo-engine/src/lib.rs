@@ -348,7 +348,8 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 fn dissolve_hash(x: f32, y: f32) -> f32 {
-    let value = (x * 127.1 + y * 311.7).sin() * 43758.5453;\n    (value - value.floor()) * 2.0 - 1.0
+    let value = (x * 127.1 + y * 311.7).sin() * 43758.5453;
+    (value - value.floor()) * 2.0 - 1.0
 }
 fn dissolve_noise(x: f32, y: f32) -> f32 {
     let ix = x.floor(); let iy = y.floor();
