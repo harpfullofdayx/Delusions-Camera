@@ -138,51 +138,53 @@ class EngineBenchmarkActivity : Activity() {
         var lastGpu: Bitmap? = null
         var gpuInitNs = 0L
 
-        val initNs = measureNanoTime {
-            GpuTextureSession(width, height).use { session ->
-                // Warm every route before collecting measurements.
-                repeat(WARMUPS) {
-                    GpuLookRenderer.render(source, shader).recycle()
-                    runCpuRoute(source).first.recycle()
-                    runGpuRoute(source, session).first.recycle()
-                }
-
-                repeat(ROUNDS) {
-                    lateinit var agslOutput: Bitmap
-                    val agslNs = measureNanoTime {
-                        agslOutput = GpuLookRenderer.render(source, shader)
-                    }
-                    agsl.fullNs += agslNs
-                    lastAgsl?.recycle()
-                    lastAgsl = agslOutput
-
-                    lateinit var cpuOutput: Bitmap
-                    var cpuKernel = 0L
-                    val cpuNs = measureNanoTime {
-                        val result = runCpuRoute(source)
-                        cpuOutput = result.first
-                        cpuKernel = result.second
-                    }
-                    cpu.fullNs += cpuNs
-                    cpu.kernelNs += cpuKernel
-                    lastCpu?.recycle()
-                    lastCpu = cpuOutput
-
-                    lateinit var gpuOutput: Bitmap
-                    var gpuKernel = 0L
-                    val gpuNs = measureNanoTime {
-                        val result = runGpuRoute(source, session)
-                        gpuOutput = result.first
-                        gpuKernel = result.second
-                    }
-                    gpu.fullNs += gpuNs
-                    gpu.kernelNs += gpuKernel
-                    lastGpu?.recycle()
-                    lastGpu = gpuOutput
-                }
+        val sessionStart = System.nanoTime()
+        val session = GpuTextureSession(width, height)
+        gpuInitNs = System.nanoTime() - sessionStart
+        try {
+            // Warm every route before collecting measurements.
+            repeat(WARMUPS) {
+                GpuLookRenderer.render(source, shader).recycle()
+                runCpuRoute(source).first.recycle()
+                runGpuRoute(source, session).first.recycle()
             }
+
+            repeat(ROUNDS) {
+                lateinit var agslOutput: Bitmap
+                val agslNs = measureNanoTime {
+                    agslOutput = GpuLookRenderer.render(source, shader)
+                }
+                agsl.fullNs += agslNs
+                lastAgsl?.recycle()
+                lastAgsl = agslOutput
+
+                lateinit var cpuOutput: Bitmap
+                var cpuKernel = 0L
+                val cpuNs = measureNanoTime {
+                    val result = runCpuRoute(source)
+                    cpuOutput = result.first
+                    cpuKernel = result.second
+                }
+                cpu.fullNs += cpuNs
+                cpu.kernelNs += cpuKernel
+                lastCpu?.recycle()
+                lastCpu = cpuOutput
+
+                lateinit var gpuOutput: Bitmap
+                var gpuKernel = 0L
+                val gpuNs = measureNanoTime {
+                    val result = runGpuRoute(source, session)
+                    gpuOutput = result.first
+                    gpuKernel = result.second
+                }
+                gpu.fullNs += gpuNs
+                gpu.kernelNs += gpuKernel
+                lastGpu?.recycle()
+                lastGpu = gpuOutput
+            }
+        } finally {
+            session.close()
         }
-        gpuInitNs = initNs
 
         val agslBitmap = requireNotNull(lastAgsl)
         val cpuBitmap = requireNotNull(lastCpu)
