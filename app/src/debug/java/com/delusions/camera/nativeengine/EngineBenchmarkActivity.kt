@@ -261,9 +261,11 @@ class EngineBenchmarkActivity : Activity() {
         try {
             repeat(ROUNDS) { round ->
                 progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
+                lateinit var warmAgslOutput: Bitmap
                 val agslNs = measureNanoTime {
-                    GpuLookRenderer.render(source, shader).recycle()
+                    warmAgslOutput = GpuLookRenderer.render(source, shader)
                 }
+                warmAgslOutput.recycle()
                 warmAgsl.fullNs += agslNs
 
                 progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust CPU…")
@@ -310,9 +312,11 @@ class EngineBenchmarkActivity : Activity() {
 
             repeat(ROUNDS) { round ->
                 progress("4/5 · Round ${round + 1}/$ROUNDS: AGSL…")
+                lateinit var agslOutput: Bitmap
                 val agslNs = measureNanoTime {
-                    GpuLookRenderer.render(source, shader).recycle()
+                    agslOutput = GpuLookRenderer.render(source, shader)
                 }
+                agslOutput.recycle()
                 agsl.fullNs += agslNs
 
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust CPU…")
