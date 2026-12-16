@@ -9,6 +9,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.hardware.HardwareBuffer
+import android.media.Image
 import android.media.ImageReader
 import android.os.Build
 import android.graphics.PixelFormat
@@ -46,6 +47,51 @@ internal object GpuLookRenderer {
     @RequiresApi(33)
     fun render(input: Bitmap, shaderSource: String, spatialScale: Float = 1f): Bitmap {
         return Session(input, shaderSource, spatialScale).use { it.render() }
+    }
+
+    /**
+     * Reusable source-to-HardwareBuffer upload session. It draws the decoded
+     * Bitmap into ImageReader-owned GPU buffers without applying a Look.
+     */
+    @RequiresApi(29)
+    internal class HardwareBufferSourceSession(input: Bitmap) : AutoCloseable {
+        private val width = input.width
+        private val height = input.height
+        private val node: RenderNode
+        private val reader: ImageReader
+        private val renderer: HardwareRenderer
+        private var closed = false
+
+        init {
+            require(width > 0 && height > 0) { "Invalid HardwareBuffer input dimensions" }
+            node = RenderNode("DELUSIONS_HardwareBufferSource").apply {
+                setPosition(0, 0, width, height)
+                val canvas = beginRecording(width, height)
+                canvas.drawBitmap(input, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                endRecording()
+            }
+            val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
+            renderer = HardwareRenderer().apply {
+                setSurface(reader.surface)
+                setContentRoot(node)
+            }
+        }
+
+        fun render(): Image {
+            check(!closed) { "HardwareBuffer source session is closed" }
+            val result = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            check(result == HardwareRenderer.SYNC_OK) { "HardwareBuffer source render failed: $result" }
+            return reader.acquireNextImage() ?: error("HardwareBuffer source produced no image")
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            renderer.destroy()
+            reader.close()
+            node.discardDisplayList()
+        }
     }
 
     /**
