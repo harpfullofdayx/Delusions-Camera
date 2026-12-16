@@ -6,6 +6,13 @@ import com.delusions.camera.ui.components.QuickLookDial
 import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
+import com.delusions.camera.ui.components.FocusIndicator
+import com.delusions.camera.ui.components.FocusExposureLockControls
+import com.delusions.camera.ui.components.CameraControlDeck
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import android.hardware.camera2.CaptureRequest
+import androidx.compose.ui.geometry.Offset
 
 import android.Manifest
 import android.content.ContentValues
@@ -470,8 +477,6 @@ private fun DelusionsApp() {
                     gridColor = Color(android.graphics.Color.red(gridColor) / 255f, android.graphics.Color.green(gridColor) / 255f, android.graphics.Color.blue(gridColor) / 255f, android.graphics.Color.alpha(gridColor) / 255f),
                     showCrosshair = showCrosshair,
                     showHorizon = showHorizon,
-                    processingStage = processingStage,
-                    processingProgress = processingProgress,
                     jpegQuality = jpegQuality,
                     lookState = lookState,
                     monitorState = monitorState,
@@ -520,121 +525,71 @@ private fun DelusionsApp() {
                     )
                 }
 
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                IconButton(modifier = Modifier.size(48.dp).background(Chip, CircleShape), onClick = {
-                    val targetFacing = if (selectedLens?.facing == CameraCharacteristics.LENS_FACING_FRONT)
-                        CameraCharacteristics.LENS_FACING_BACK else CameraCharacteristics.LENS_FACING_FRONT
-                    val target = lensOptions.firstOrNull { it.facing == targetFacing && it.physicalCameraId == null }
-                    if (target != null) {
-                        selectedCameraId = target.cameraId
-                        selectedPhysicalCameraId = null
-                        prefs.edit().putString("camera_id", target.cameraId).remove("physical_camera_id").apply()
-                    } else {
-                        Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
-                    }
-                }) {
-                    Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Switch camera", tint = Color.White)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.size(if (veryCompactHeight) 60.dp else if (compactHeight) 68.dp else 80.dp).border(3.dp, Color.White, CircleShape).padding(7.dp)
-                            .background(Red, CircleShape)
-                    ) {
+                CameraControlDeck(
+                    onSwitchCamera = {
+                        val targetFacing = if (selectedLens?.facing == CameraCharacteristics.LENS_FACING_FRONT) CameraCharacteristics.LENS_FACING_BACK else CameraCharacteristics.LENS_FACING_FRONT
+                        val target = lensOptions.firstOrNull { it.facing == targetFacing && it.physicalCameraId == null }
+                        if (target != null) {
+                            selectedCameraId = target.cameraId
+                            selectedPhysicalCameraId = null
+                            prefs.edit().putString("camera_id", target.cameraId).remove("physical_camera_id").apply()
+                        } else Toast.makeText(context, "Camera unavailable", Toast.LENGTH_SHORT).show()
+                    },
+                    falseColorEnabled = monitorState.falseColor,
+                    falseColorSupported = PreviewEffects.isSupported,
+                    onFalseColorToggle = { monitorState.falseColor = !monitorState.falseColor }
+                ) {
+                    Box(Modifier.size(if (veryCompactHeight) 60.dp else if (compactHeight) 68.dp else 80.dp).border(3.dp, Color.White, CircleShape).padding(7.dp).background(Red, CircleShape)) {
                         Surface(
                             onClick = captureClick@{
                                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !legacyStoragePermission) {
                                     legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                     return@captureClick
                                 }
-                                if (captureInProgress) {
-                                    showWaitDialog = true
-                                } else {
-                                val imageCapture = capture
-                                if (imageCapture == null) {
-                                    Toast.makeText(context, "CameraX is starting or unavailable…", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    captureInProgress = true
-                                    DebugLog.beginProcessing()
-                                    captureScope.launch {
-                                        for (remaining in timerSeconds downTo 1) {
-                                            countdown = remaining
-                                            cameraState.status = "CAPTURE IN $remaining"
-                                            delay(1000)
-                                        }
-                                        countdown = 0
-                                        if (shutterSoundEnabled) shutterSound.play(MediaActionSound.SHUTTER_CLICK)
-                                        val readyCapture = imageCapture
-                                        if (cameraState.hasFlash) readyCapture.flashMode = cameraState.flash.imageCaptureMode
-                                        val look = lookState.look
-                                        if (photoFormat == "PNG") {
-                                            LookPhotoSaver.capture(
-                                                context = context,
-                                                imageCapture = readyCapture,
-                                                look = look,
-                                                noExif = noExif,
-                                                jpegQuality = jpegQuality,
-                                                adjustments = adjustments,
-                                                previewWidth = previewReferenceWidth,
-                                                previewHeight = previewReferenceHeight,
-                                                outputFormat = Bitmap.CompressFormat.PNG,
-                                                metadataOptions = metadataOptions,
-                                                onStatus = reportCaptureStatus,
-                                                onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
-                                            )
-                                        } else if (photoFormat == "HEIF") {
-                                            LookPhotoSaver.capture(
-                                                context = context, imageCapture = readyCapture, look = look,
-                                                noExif = noExif, jpegQuality = jpegQuality, adjustments = adjustments,
-                                                previewWidth = previewReferenceWidth, previewHeight = previewReferenceHeight,
-                                                outputFormat = Bitmap.CompressFormat.JPEG, outputHeif = true,
-                                                metadataOptions = metadataOptions,
-                                                onStatus = reportCaptureStatus,
-                                                onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
-                                            )
-                                        } else if (look == Look.NONE && adjustments.isDefault && !noExif && metadataOptions.isFull) {
-                                            takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
-                                        } else {
-                                            LookPhotoSaver.capture(
-                                                context = context,
-                                                imageCapture = readyCapture,
-                                                look = look,
-                                                noExif = noExif,
-                                                jpegQuality = jpegQuality,
-                                                adjustments = adjustments,
-                                                previewWidth = previewReferenceWidth,
-                                                previewHeight = previewReferenceHeight,
-                                                outputFormat = Bitmap.CompressFormat.JPEG,
-                                                metadataOptions = metadataOptions,
-                                                onStatus = reportCaptureStatus,
-                                                onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value; DebugLog.perf("PROCESSING", "$stage ${(value * 100).toInt()}%") } }
-                                            )
+                                if (captureInProgress) showWaitDialog = true
+                                else {
+                                    val imageCapture = capture
+                                    if (imageCapture == null) Toast.makeText(context, "CameraX is starting or unavailable…", Toast.LENGTH_SHORT).show()
+                                    else {
+                                        captureInProgress = true
+                                        DebugLog.beginProcessing()
+                                        captureScope.launch {
+                                            for (remaining in timerSeconds downTo 1) {
+                                                countdown = remaining
+                                                cameraState.status = "CAPTURE IN $remaining"
+                                                delay(1000)
+                                            }
+                                            countdown = 0
+                                            if (shutterSoundEnabled) shutterSound.play(MediaActionSound.SHUTTER_CLICK)
+                                            val readyCapture = imageCapture
+                                            if (cameraState.hasFlash) readyCapture.flashMode = cameraState.flash.imageCaptureMode
+                                            val look = lookState.look
+                                            if (photoFormat == "PNG") {
+                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.PNG, metadataOptions, onStatus = reportCaptureStatus,
+                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } })
+                                            } else if (photoFormat == "HEIF") {
+                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.JPEG, outputHeif = true, metadataOptions = metadataOptions, onStatus = reportCaptureStatus,
+                                                    onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } })
+                                            } else if (look == Look.NONE && adjustments.isDefault && !noExif && metadataOptions.isFull) {
+                                                takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
+                                            } else {
+                                                LookPhotoSaver.capture(context, readyCapture, look, noExif, jpegQuality, adjustments, previewReferenceWidth, previewReferenceHeight, Bitmap.CompressFormat.JPEG, metadataOptions = metadataOptions, onStatus = reportCaptureStatus,
+                                                    onProgress = { stage, value ->
+                                                        if (captureInProgress) {
+                                                            processingStage = stage
+                                                            processingProgress = value
+                                                            DebugLog.perf("PROCESSING", "$stage ${(value * 100).toInt()}%")
+                                                        }
+                                                    })
+                                            }
                                         }
                                     }
                                 }
-                                }
                             },
-                            color = Color.Transparent,
-                            modifier = Modifier.fillMaxSize(),
-                            shape = CircleShape
+                            color = Color.Transparent, modifier = Modifier.fillMaxSize(), shape = CircleShape
                         ) {}
                     }
                 }
-                val fcOn = monitorState.falseColor && PreviewEffects.isSupported
-                Box(
-                    Modifier.size(48.dp)
-                        .background(if (fcOn) Accent else Chip, CircleShape)
-                        .clickable(enabled = PreviewEffects.isSupported) { monitorState.falseColor = !monitorState.falseColor },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "FC",
-                        color = if (!PreviewEffects.isSupported) Muted else if (fcOn) OnAccent else Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
-            }
                 Text(if (countdown > 0) "●  $countdown" else cameraState.status, color = if (countdown > 0) Color.White else Muted, fontSize = 12.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
                 LibraryBottomNavigation(
                     selected = "CAMERA",
@@ -898,8 +853,6 @@ private fun CameraPreview(
     gridColor: Color,
     showCrosshair: Boolean,
     showHorizon: Boolean,
-    processingStage: String?,
-    processingProgress: Float,
     jpegQuality: Int,
     lookState: LookState,
     monitorState: MonitorState,
@@ -938,40 +891,32 @@ private fun CameraPreview(
             onCaptureReady(null)
         }
     }
-    val processingStartedAt = remember { mutableLongStateOf(0L) }
-    var processingElapsedMs by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(processingStage) {
-        if (processingStage == null) {
-            processingStartedAt.longValue = 0L
-            processingElapsedMs = 0L
-        } else {
-            if (processingStartedAt.longValue == 0L) processingStartedAt.longValue = System.currentTimeMillis()
-            while (processingStage != null) {
-                processingElapsedMs = System.currentTimeMillis() - processingStartedAt.longValue
-                delay(250)
-            }
-        }
-    }
-    val ringPx = with(LocalDensity.current) { 64.dp.toPx() }
+    var focusLocked by remember { mutableStateOf(false) }
+    var exposureLocked by remember { mutableStateOf(false) }
+    var lastFocusOffset by remember { mutableStateOf<Offset?>(null) }
 
     // v0.1.1 layout fix kept: preview and overlays share one root Box that receives the caller's modifier.
     Box(
         modifier = modifier
             .clipToBounds()
             // Tap to focus + meter.
-            .pointerInput(camera, previewView) {
+            .pointerInput(camera, previewView, focusLocked, exposureLocked) {
                 detectTapGestures { offset ->
                     val cam = camera
                     val view = previewView
                     if (cam != null && view != null) {
-                        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
-                        val action = FocusMeteringAction.Builder(
-                            point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
-                        ).setAutoCancelDuration(4, TimeUnit.SECONDS).build()
-                        if (cam.cameraInfo.isFocusMeteringSupported(action)) {
-                            cam.cameraControl.startFocusAndMetering(action)
-                            cameraState.focusTap = offset
+                        lastFocusOffset = offset
+                        cameraState.focusTap = offset
+                        if (focusLocked || exposureLocked) {
+                            runCatching { cam.cameraControl.cancelFocusAndMetering() }
+                            runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false).build()) }
+                            focusLocked = false
+                            exposureLocked = false
                         }
+                        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
+                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                            .setAutoCancelDuration(4, TimeUnit.SECONDS).build()
+                        if (cam.cameraInfo.isFocusMeteringSupported(action)) cam.cameraControl.startFocusAndMetering(action)
                     }
                 }
             }
@@ -1023,27 +968,10 @@ private fun CameraPreview(
             gridColor = gridColor,
             showCrosshair = showCrosshair,
             showHorizon = showHorizon,
-            active = processingStage == null,
+            active = true,
             modifier = Modifier.fillMaxSize()
         )
-        if (processingStage != null) {
-            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-                Column(Modifier.fillMaxWidth(0.82f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("PROCESSING IMAGE", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp)
-                    Text(processingStage.replace('_', ' '), color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
-                    LinearProgressIndicator(progress = { processingProgress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Color.White, trackColor = Color(0xFF444444))
-                    Text("${(processingProgress * 100).toInt()}%", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Medium)
-                    val elapsedSeconds = processingElapsedMs / 1000
-                    val remainingSeconds = if (processingProgress > 0.03f) ((processingElapsedMs * (1f - processingProgress) / processingProgress) / 1000f).toInt().coerceAtLeast(0) else null
-                    Text("ELAPSED  ${elapsedSeconds / 60}:${(elapsedSeconds % 60).toString().padStart(2, '0')}", color = Muted, fontSize = 10.sp)
-                    Text(if (remainingSeconds == null) "ESTIMATING REMAINING TIME…" else "EST. REMAINING  ${remainingSeconds / 60}:${(remainingSeconds % 60).toString().padStart(2, '0')}", color = Muted, fontSize = 10.sp)
-                    Text("Please keep the app open while the photo is being prepared.", color = Muted, fontSize = 10.sp)
-                }
-            }
-        }
-
-        if (processingStage == null) {
-        // Overlays below are Compose siblings of the preview, drawn on screen only.
+        // The viewfinder remains live while image processing runs in the background.
         if (monitorState.falseColor) {
             Text(
                 "FALSE COLOR  ·  MONITOR ONLY  ·  NOT SAVED",
@@ -1053,14 +981,65 @@ private fun CameraPreview(
             )
         }
 
-        cameraState.focusTap?.let { tap ->
-            Box(
-                Modifier
-                    .offset { IntOffset((tap.x - ringPx / 2f).roundToInt(), (tap.y - ringPx / 2f).roundToInt()) }
-                    .size(64.dp)
-                    .border(2.dp, Color.White, CircleShape)
-            )
-        }
+        FocusIndicator(
+            point = if (focusLocked || exposureLocked) lastFocusOffset else cameraState.focusTap,
+            focusLocked = focusLocked,
+            exposureLocked = exposureLocked
+        )
+        FocusExposureLockControls(
+            focusLocked = focusLocked,
+            exposureLocked = exposureLocked,
+            enabled = camera != null && lastFocusOffset != null,
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            onFocusLock = {
+                val cam = camera
+                val view = previewView
+                val offset = lastFocusOffset
+                if (cam != null && view != null && offset != null) {
+                    if (focusLocked) {
+                        runCatching { cam.cameraControl.cancelFocusAndMetering() }
+                        focusLocked = false
+                    } else {
+                        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
+                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).disableAutoCancel().build()
+                        if (cam.cameraInfo.isFocusMeteringSupported(action)) {
+                            cam.cameraControl.startFocusAndMetering(action)
+                            focusLocked = true
+                            cameraState.focusTap = offset
+                        }
+                    }
+                }
+            },
+            onExposureLock = {
+                val cam = camera
+                if (cam != null) {
+                    val next = !exposureLocked
+                    val result = runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, next).build()) }
+                    if (result.isSuccess) exposureLocked = next
+                }
+            },
+            onCombinedLock = {
+                val cam = camera
+                val view = previewView
+                val offset = lastFocusOffset
+                if (cam != null && view != null && offset != null) {
+                    val next = !(focusLocked && exposureLocked)
+                    val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
+                    if (next) {
+                        val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF).disableAutoCancel().build()
+                        if (cam.cameraInfo.isFocusMeteringSupported(action)) {
+                            cam.cameraControl.startFocusAndMetering(action)
+                            focusLocked = true
+                        }
+                    } else {
+                        runCatching { cam.cameraControl.cancelFocusAndMetering() }
+                        focusLocked = false
+                    }
+                    val result = runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, next).build()) }
+                    if (result.isSuccess) exposureLocked = next
+                }
+            }
+        )
 
         if (cameraState.hasFlash) {
             IconButton(
@@ -1091,13 +1070,12 @@ private fun CameraPreview(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
         }
-        }
     }
 
-    LaunchedEffect(cameraState.focusTap) {
-        if (cameraState.focusTap != null) {
+    LaunchedEffect(cameraState.focusTap, focusLocked, exposureLocked) {
+        if (cameraState.focusTap != null && !focusLocked && !exposureLocked) {
             delay(1200)
-            cameraState.focusTap = null
+            if (!focusLocked && !exposureLocked) cameraState.focusTap = null
         }
     }
 
@@ -1113,7 +1091,11 @@ private fun CameraPreview(
                 cameraState.maxZoom = z.maxZoomRatio
             }
             zoomLiveData.observe(lifecycleOwner, observer)
-            onDispose { zoomLiveData.removeObserver(observer) }
+            onDispose {
+                zoomLiveData.removeObserver(observer)
+                runCatching { cam.cameraControl.cancelFocusAndMetering() }
+                runCatching { Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(CaptureRequestOptions.Builder().setCaptureRequestOption(CaptureRequest.CONTROL_AE_LOCK, false).build()) }
+            }
         }
     }
 
