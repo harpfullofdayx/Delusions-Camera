@@ -45,28 +45,53 @@ internal object GpuLookRenderer {
 
     @RequiresApi(33)
     fun render(input: Bitmap, shaderSource: String, spatialScale: Float = 1f): Bitmap {
-        val width = input.width
-        val height = input.height
-        require(width > 0 && height > 0) { "Invalid GPU input dimensions" }
+        return Session(input, shaderSource, spatialScale).use { it.render() }
+    }
 
-        val shader = RuntimeShader(shaderSource).apply {
-            setFloatUniform("resolution", width.toFloat(), height.toFloat())
-            if (shaderSource.contains("uniform float spatialScale;")) setFloatUniform("spatialScale", spatialScale.coerceIn(0.25f, 32f))
+    /**
+     * Reusable still-photo AGSL session. The RenderNode, RuntimeShader,
+     * HardwareRenderer and ImageReader survive across frames; only the output
+     * Image/Bitmap copy is produced per render.
+     */
+    @RequiresApi(33)
+    internal class Session(
+        input: Bitmap,
+        shaderSource: String,
+        spatialScale: Float = 1f
+    ) : AutoCloseable {
+        private val width = input.width
+        private val height = input.height
+        private val node: RenderNode
+        private val reader: ImageReader
+        private val renderer: HardwareRenderer
+        private var closed = false
+
+        init {
+            require(width > 0 && height > 0) { "Invalid GPU input dimensions" }
+            val shader = RuntimeShader(shaderSource).apply {
+                setFloatUniform("resolution", width.toFloat(), height.toFloat())
+                if (shaderSource.contains("uniform float spatialScale;")) {
+                    setFloatUniform("spatialScale", spatialScale.coerceIn(0.25f, 32f))
+                }
+            }
+            node = RenderNode("DELUSIONS_StillPhoto").apply {
+                setPosition(0, 0, width, height)
+                setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "sourceImage"))
+                val canvas = beginRecording(width, height)
+                canvas.drawBitmap(input, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                endRecording()
+            }
+
+            val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
+            renderer = HardwareRenderer().apply {
+                setSurface(reader.surface)
+                setContentRoot(node)
+            }
         }
-        val node = RenderNode("DELUSIONS_StillPhoto")
-        node.setPosition(0, 0, width, height)
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "sourceImage"))
 
-        val canvas = node.beginRecording(width, height)
-        canvas.drawBitmap(input, null, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
-        node.endRecording()
-
-        val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
-        val renderer = HardwareRenderer()
-        try {
-            renderer.setSurface(reader.surface)
-            renderer.setContentRoot(node)
+        fun render(): Bitmap {
+            check(!closed) { "AGSL session is closed" }
             val result = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
             check(result == HardwareRenderer.SYNC_OK) { "GPU render failed: $result" }
 
@@ -84,7 +109,11 @@ internal object GpuLookRenderer {
                     hardwareBuffer.close()
                 }
             }
-        } finally {
+        }
+
+        override fun close() {
+            if (closed) return
+            closed = true
             renderer.destroy()
             reader.close()
             node.discardDisplayList()
