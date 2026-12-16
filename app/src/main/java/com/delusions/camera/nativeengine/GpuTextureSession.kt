@@ -68,6 +68,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         require(exposure.isFinite() && exposure >= 0f)
         current()
         GLES31.glUseProgram(program)
+        GLES31.glUniform1i(GLES31.glGetUniformLocation(program, "uMode"), 0)
         GLES31.glUniform1f(GLES31.glGetUniformLocation(program, "uExposure"), exposure)
         GLES31.glBindImageTexture(
             0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI
@@ -79,6 +80,23 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
         checkGl("compute")
+    }
+
+    fun applyGrey() {
+        ensureOpen()
+        current()
+        GLES31.glUseProgram(program)
+        GLES31.glUniform1i(GLES31.glGetUniformLocation(program, "uMode"), 1)
+        GLES31.glBindImageTexture(
+            0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI
+        )
+        GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
+        GLES31.glMemoryBarrier(
+            GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
+                GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
+                GLES31.GL_FRAMEBUFFER_BARRIER_BIT
+        )
+        checkGl("GREY compute")
     }
 
     fun readback(): ByteBuffer {
@@ -166,6 +184,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             layout(local_size_x=16, local_size_y=16) in;
             layout(r32ui, binding=0) uniform highp uimage2D uImage;
             uniform highp float uExposure;
+            uniform highp int uMode;
 
             uint scaleByte(uint value, float exposure) {
                 float scaled = clamp(float(value) * exposure, 0.0, 255.0);
@@ -183,9 +202,16 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 uint b = (packed >> 16u) & 255u;
                 uint a = (packed >> 24u) & 255u;
 
-                r = scaleByte(r, uExposure);
-                g = scaleByte(g, uExposure);
-                b = scaleByte(b, uExposure);
+                if (uMode == 1) {
+                    uint y = (2126u * r + 7152u * g + 722u * b + 5000u) / 10000u;
+                    r = y;
+                    g = y;
+                    b = y;
+                } else {
+                    r = scaleByte(r, uExposure);
+                    g = scaleByte(g, uExposure);
+                    b = scaleByte(b, uExposure);
+                }
 
                 uint result = r | (g << 8u) | (b << 16u) | (a << 24u);
                 imageStore(uImage, p, uvec4(result, 0u, 0u, 0u));
