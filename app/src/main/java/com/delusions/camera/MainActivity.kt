@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.BasicTextField
 import com.delusions.camera.ui.components.QuickLookDial
 import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
+import com.delusions.camera.ui.components.ViewfinderGuides
 
 import android.Manifest
 import android.content.ContentValues
@@ -1016,77 +1017,15 @@ private fun CameraPreview(
             }
         }
 
-        // Optional thirds grid is a viewfinder overlay only; never saved into photos.
-        var horizonRoll by remember { mutableFloatStateOf(0f) }
-        var hasRotationSensor by remember { mutableStateOf(false) }
-        DisposableEffect(showHorizon, processingStage == null) {
-            val manager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-            val sensor = manager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            hasRotationSensor = sensor != null
-            var filteredRoll = 0f
-            var lastSensorTimestamp = 0L
-            val listener = object : SensorEventListener {
-                override fun onSensorChanged(event: SensorEvent) {
-                    val matrix = FloatArray(9)
-                    val orientation = FloatArray(3)
-                    SensorManager.getRotationMatrixFromVector(matrix, event.values)
-                    SensorManager.getOrientation(matrix, orientation)
-                    val targetRoll = orientation[2]
-                    if (lastSensorTimestamp == 0L) {
-                        filteredRoll = targetRoll
-                    } else {
-                        val deltaSeconds = ((event.timestamp - lastSensorTimestamp).coerceAtLeast(0L) / 1_000_000_000f)
-                            .coerceIn(0f, 0.25f)
-                        val pi = PI.toFloat()
-                        val fullTurn = pi * 2f
-                        var delta = targetRoll - filteredRoll
-                        while (delta > pi) delta -= fullTurn
-                        while (delta < -pi) delta += fullTurn
-                        val smoothing = 1f - exp(-deltaSeconds / 0.12f)
-                        filteredRoll += delta * smoothing
-                    }
-                    lastSensorTimestamp = event.timestamp
-                    horizonRoll = filteredRoll
-                }
-                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-            }
-            if (showHorizon && processingStage == null && sensor != null) {
-                manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
-            }
-            onDispose { manager.unregisterListener(listener) }
-        }
-        if (processingStage == null && (showGrid || showCrosshair || (showHorizon && hasRotationSensor))) {
-            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-                if (showGrid) {
-                    val thirdW = size.width / 3f
-                    val thirdH = size.height / 3f
-                    val guide = gridColor.copy(alpha = gridOpacity)
-                    for (i in 1..2) {
-                        drawLine(guide, androidx.compose.ui.geometry.Offset(thirdW * i, 0f),
-                            androidx.compose.ui.geometry.Offset(thirdW * i, size.height), strokeWidth = 1.dp.toPx())
-                        drawLine(guide, androidx.compose.ui.geometry.Offset(0f, thirdH * i),
-                            androidx.compose.ui.geometry.Offset(size.width, thirdH * i), strokeWidth = 1.dp.toPx())
-                    }
-                }
-                val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-                if (showCrosshair) {
-                    val arm = 12.dp.toPx()
-                    drawLine(Color.White.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(center.x - arm, center.y), androidx.compose.ui.geometry.Offset(center.x + arm, center.y), 1.5.dp.toPx())
-                    drawLine(Color.White.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(center.x, center.y - arm), androidx.compose.ui.geometry.Offset(center.x, center.y + arm), 1.5.dp.toPx())
-                    drawCircle(Color.White.copy(alpha = 0.9f), 2.dp.toPx(), center)
-                }
-                if (showHorizon && hasRotationSensor) {
-                    val dx = cos(horizonRoll) * size.width * 0.42f
-                    val dy = sin(horizonRoll) * size.width * 0.42f
-                    drawLine(Color(0xFFB8E6FF), androidx.compose.ui.geometry.Offset(center.x - dx, center.y + dy),
-                        androidx.compose.ui.geometry.Offset(center.x + dx, center.y - dy), 2.dp.toPx())
-                }
-            }
-        }
-        if (processingStage == null && showHorizon && !hasRotationSensor) {
-            Text("HORIZON SENSOR UNAVAILABLE", color = Color.White, fontSize = 9.sp,
-                modifier = Modifier.align(Alignment.TopCenter).padding(8.dp).background(Bg.copy(alpha = 0.8f), RoundedCornerShape(5.dp)).padding(5.dp))
-        }
+        ViewfinderGuides(
+            showGrid = showGrid,
+            gridOpacity = gridOpacity,
+            gridColor = gridColor,
+            showCrosshair = showCrosshair,
+            showHorizon = showHorizon,
+            active = processingStage == null,
+            modifier = Modifier.fillMaxSize()
+        )
         if (processingStage != null) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Column(Modifier.fillMaxWidth(0.82f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
