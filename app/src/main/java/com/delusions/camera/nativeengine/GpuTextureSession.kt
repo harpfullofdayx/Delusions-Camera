@@ -142,7 +142,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 1_000_000_000L
             )
             var attempts = 0
-            while (wait == GLES30.GL_TIMEOUT_EXPIRED && attempts < 9) {
+            while (wait == GLES30.GL_TIMEOUT_EXPIRED && attempts < 4) {
                 wait = GLES30.glClientWaitSync(sync, 0, 1_000_000_000L)
                 attempts++
             }
