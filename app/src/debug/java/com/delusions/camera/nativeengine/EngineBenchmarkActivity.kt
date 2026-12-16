@@ -136,6 +136,8 @@ class EngineBenchmarkActivity : Activity() {
         copy.isEnabled = false
         saveAll.isEnabled = false
         outputs.removeAllViews()
+        lastOutputFiles.forEach { it.delete() }
+        lastOutputFiles = emptyList()
         report.text = "Preparing benchmark…"
         worker.execute {
             val result = runCatching {
@@ -254,10 +256,10 @@ class EngineBenchmarkActivity : Activity() {
                 runGpuRoute(source, session).bitmap.recycle()
             }
 
-        progress("4/5 · Warm resource reuse pass…")
-        val poolStartNs = System.nanoTime()
-        val memoryPool = BenchmarkMemoryPool(width, height)
-        poolInitNs = System.nanoTime() - poolStartNs
+            progress("4/5 · Warm resource reuse pass…")
+            val poolStartNs = System.nanoTime()
+            val memoryPool = BenchmarkMemoryPool(width, height)
+            poolInitNs = System.nanoTime() - poolStartNs
         try {
             repeat(ROUNDS) { round ->
                 progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
