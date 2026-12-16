@@ -148,6 +148,25 @@ import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.exp
 
+private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
+    val parsed = sizes.mapNotNull { value ->
+        val parts = value.split("×")
+        if (parts.size != 2) null else {
+            val w = parts[0].toIntOrNull(); val h = parts[1].toIntOrNull()
+            if (w != null && h != null && w > 0 && h > 0) Size(w, h) else null
+        }
+    }.sortedByDescending { it.width.toLong() * it.height.toLong() }
+    if (parsed.isEmpty()) return null
+    if (option == "MAX" || option.startsWith("MAX ·")) return parsed.first()
+    val dimensions = option.substringAfter("·", "").trim()
+    if (dimensions.isBlank()) return null
+    val parts = dimensions.split("×")
+    if (parts.size != 2) return null
+    val width = parts[0].toIntOrNull() ?: return null
+    val height = parts[1].toIntOrNull() ?: return null
+    return parsed.firstOrNull { it.width == width && it.height == height }
+}
+
 @OptIn(ExperimentalCamera2Interop::class)
 @Composable
 fun CameraScreen(
@@ -199,6 +218,8 @@ fun CameraScreen(
             onCaptureReady(null)
         }
     }
+    var focusLocked by remember { mutableStateOf(false) }
+    var exposureLocked by remember { mutableStateOf(false) }
     var lastFocusOffset by remember { mutableStateOf<Offset?>(null) }
 
     fun applyMeteringLocks(lockAf: Boolean, lockAe: Boolean): Boolean {
