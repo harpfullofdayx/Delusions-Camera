@@ -50,6 +50,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -664,7 +665,6 @@ private fun DelusionsApp() {
                         showColorMixer -> ColorMixerScreen(value = adjustments.colorMixer, onChange = { adjustments = adjustments.copy(colorMixer = it) }, onBack = { showColorMixer = false })
                         showLooks -> LooksScreen(
                             current = lookState.look,
-                            lastSelected = lastSelectedLook,
                             onSelect = {
                                 lookState.look = it
                                 lastSelectedLook = it
@@ -2009,7 +2009,6 @@ private fun ProfilesScreen(
 @Composable
 private fun LooksScreen(
     current: Look,
-    lastSelected: Look,
     onSelect: (Look) -> Unit,
     onBack: () -> Unit
 ) {
@@ -2116,7 +2115,7 @@ private fun LooksScreen(
                 val active = if (isFavoriteFilter) favoritesOnly
                     else !favoritesOnly && selectedCategory == category
                 Column(
-                    Modifier.heightIn(min = 40.dp).clickable {
+                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 40.dp).clickable {
                         if (isFavoriteFilter) {
                             favoritesOnly = !favoritesOnly
                             selectedCategory = null
@@ -2195,7 +2194,7 @@ private fun LooksScreen(
                         if (favorite) "★" else "☆",
                         color = if (favorite) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
                         fontSize = 13.sp,
-                        modifier = Modifier.sizeIn(minWidth = 36.dp, minHeight = 48.dp)
+                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                             .clickable {
                                 favorites = if (favorite) favorites - look.name else favorites + look.name
                                 favoritesPrefs.edit().putStringSet("favorite_looks", favorites).apply()
