@@ -71,7 +71,7 @@ internal object GpuLookRenderer {
                 endRecording()
             }
             val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1, usage)
             renderer = HardwareRenderer().apply {
                 setSurface(reader.surface)
                 setContentRoot(node)
@@ -129,7 +129,7 @@ internal object GpuLookRenderer {
             }
 
             val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2, usage)
+            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1, usage)
             renderer = HardwareRenderer().apply {
                 setSurface(reader.surface)
                 setContentRoot(node)
