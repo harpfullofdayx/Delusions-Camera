@@ -431,6 +431,7 @@ class EngineBenchmarkActivity : Activity() {
 
             progress("5/5 · Validation and PNG output pass…")
             val agslBitmap = GpuLookRenderer.render(source, shader)
+            val agslBitmapInfo = bitmapDiagnostics("AGSL", agslBitmap)
             val outputStamp = System.currentTimeMillis()
             fun saveOutput(label: String, bitmap: Bitmap): File {
                 val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
@@ -447,20 +448,26 @@ class EngineBenchmarkActivity : Activity() {
             }
 
             val files = mutableMapOf<String, File>()
+            var cpuBitmapInfo = ""
             val cpuBitmap = runCpuRoute(source).bitmap
             cpuDiffResult = compare(agslBitmap, cpuBitmap)
+            cpuBitmapInfo = bitmapDiagnostics("CPU Buffer", cpuBitmap)
+            files["DIFF_CPU_BUFFER"] = saveOutput("DIFF_CPU_BUFFER", diffMap(agslBitmap, cpuBitmap))
             files["RUST_CPU_BUFFER"] = saveOutput("RUST_CPU_BUFFER", cpuBitmap)
 
             val directBitmapOutput = runDirectBitmapRoute(source).bitmap
             directBitmapDiffResult = compare(agslBitmap, directBitmapOutput)
+            files["DIFF_DIRECT_BITMAP"] = saveOutput("DIFF_DIRECT_BITMAP", diffMap(agslBitmap, directBitmapOutput))
             files["RUST_CPU_DIRECT_BITMAP"] = saveOutput("RUST_CPU_DIRECT_BITMAP", directBitmapOutput)
 
             val gpuBitmap = runGpuRoute(source, session).bitmap
             gpuDiffResult = compare(agslBitmap, gpuBitmap)
+            files["DIFF_GPU"] = saveOutput("DIFF_GPU", diffMap(agslBitmap, gpuBitmap))
             files["RUST_GPU"] = saveOutput("RUST_GPU", gpuBitmap)
 
             val gpuPboBitmap = runGpuRoute(source, session, usePbo = true).bitmap
             gpuPboDiffResult = compare(agslBitmap, gpuPboBitmap)
+            files["DIFF_GPU_PBO"] = saveOutput("DIFF_GPU_PBO", diffMap(agslBitmap, gpuPboBitmap))
             files["RUST_GPU_PBO"] = saveOutput("RUST_GPU_PBO", gpuPboBitmap)
 
             hardwareBufferSession?.let { sourceSession ->
@@ -474,9 +481,13 @@ class EngineBenchmarkActivity : Activity() {
             lastOutputFiles = listOf(
                 requireNotNull(files["AGSL"]),
                 requireNotNull(files["RUST_CPU_BUFFER"]),
+                requireNotNull(files["DIFF_CPU_BUFFER"]),
                 requireNotNull(files["RUST_CPU_DIRECT_BITMAP"]),
+                requireNotNull(files["DIFF_DIRECT_BITMAP"]),
                 requireNotNull(files["RUST_GPU"]),
-                requireNotNull(files["RUST_GPU_PBO"])
+                requireNotNull(files["DIFF_GPU"]),
+                requireNotNull(files["RUST_GPU_PBO"]),
+                requireNotNull(files["DIFF_GPU_PBO"])
             ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"])
         } finally {
             hardwareBufferSession?.close()
@@ -586,11 +597,16 @@ class EngineBenchmarkActivity : Activity() {
                 appendLine("HardwareBuffer: ${ms(p95(hardwareBuffer.fullNs))}")
             }
             appendLine()
-            appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL")
-            appendLine("Rust CPU buffer: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
-            appendLine("Rust CPU direct Bitmap: max delta ${directBitmapDiff.maxDelta} | pixels >1: ${directBitmapDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", directBitmapDiff.mean)}")
-            appendLine("Rust GPU: max delta ${gpuDiff.maxDelta} | pixels >1: ${gpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuDiff.mean)}")
-            appendLine("Rust GPU PBO: max delta ${gpuPboDiff.maxDelta} | pixels >1: ${gpuPboDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuPboDiff.mean)}")
+            appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL · RGBA CHANNEL-BY-CHANNEL")
+            appendLine("Bitmap metadata:")
+            appendLine("  " + agslBitmapInfo)
+            appendLine("  " + cpuBitmapInfo)
+            appendLine("  Compare uses Bitmap.getPixels() logical ARGB values, not raw backing bytes.")
+            appendLine()
+            appendParityDetails(this, "Rust CPU Buffer", cpuDiff)
+            appendParityDetails(this, "Rust CPU Direct Bitmap", directBitmapDiff)
+            appendParityDetails(this, "Rust GPU", gpuDiff)
+            appendParityDetails(this, "Rust GPU PBO", gpuPboDiff)
             hardwareBufferDiff?.let {
                 appendLine("Rust GPU HardwareBuffer: max delta ${it.maxDelta} | pixels >1: ${it.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", it.mean)}")
             }
@@ -615,7 +631,7 @@ class EngineBenchmarkActivity : Activity() {
 
     private fun showOutputPreviews() {
         outputs.removeAllViews()
-        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU", "RUST GPU · PBO + FENCE", "RUST GPU · HARDWAREBUFFER")
+        val labels = listOf("AGSL", "RUST CPU · BUFFER", "DIFF · CPU BUFFER (MAGENTA=ALPHA, RED=RGB)", "RUST CPU · DIRECT BITMAP", "DIFF · DIRECT BITMAP", "RUST GPU", "DIFF · GPU", "RUST GPU · PBO + FENCE", "DIFF · GPU PBO", "RUST GPU · HARDWAREBUFFER")
         lastOutputFiles.forEachIndexed { index, file ->
             val label = TextView(this).apply {
                 text = labels.getOrElse(index) { file.name }
@@ -809,36 +825,133 @@ class EngineBenchmarkActivity : Activity() {
         return GpuResult(output, copyInNs, uploadNs, computeNs, readbackNs, copyOutNs)
     }
 
-    private data class PixelDiff(val maxDelta: Int, val different: Int, val mean: Double)
+    private data class ChannelDiff(val maxDelta: Int, val different: Int, val mean: Double)
+    private data class PixelSample(val x: Int, val y: Int, val reference: Int, val candidate: Int)
+    private data class PixelDiff(
+        val red: ChannelDiff,
+        val green: ChannelDiff,
+        val blue: ChannelDiff,
+        val alpha: ChannelDiff,
+        val pixelsDifferent: Int,
+        val maxDelta: Int,
+        val mean: Double,
+        val referenceTransparent: Int,
+        val candidateTransparent: Int,
+        val referenceOpaque: Int,
+        val candidateOpaque: Int,
+        val samples: List<PixelSample>
+    )
 
     private fun compare(reference: Bitmap, candidate: Bitmap): PixelDiff {
         require(reference.width == candidate.width && reference.height == candidate.height)
+        require(reference.config == Bitmap.Config.ARGB_8888 && candidate.config == Bitmap.Config.ARGB_8888) {
+            "Parity requires ARGB_8888: reference=${reference.config}, candidate=${candidate.config}"
+        }
         val width = reference.width
         val height = reference.height
         val count = width.toLong() * height
-        // Compare one scanline at a time. Two full-size IntArrays would add
-        // up to 128 MB at 16 MP and can distort both memory pressure and timing.
         val a = IntArray(width)
         val b = IntArray(width)
+        val max = IntArray(4)
+        val different = LongArray(4)
+        val sums = LongArray(4)
+        var pixelsDifferent = 0L
         var maxDelta = 0
-        var different = 0L
-        var sum = 0L
+        var sumMax = 0L
+        var refTransparent = 0
+        var candidateTransparent = 0
+        var refOpaque = 0
+        var candidateOpaque = 0
+        val samples = ArrayList<PixelSample>(10)
         for (y in 0 until height) {
             reference.getPixels(a, 0, width, 0, y, width, 1)
             candidate.getPixels(b, 0, width, 0, y, width, 1)
             for (x in 0 until width) {
-                val delta = maxOf(
-                    abs(Color.red(a[x]) - Color.red(b[x])),
-                    abs(Color.green(a[x]) - Color.green(b[x])),
-                    abs(Color.blue(a[x]) - Color.blue(b[x])),
-                    abs(Color.alpha(a[x]) - Color.alpha(b[x]))
+                val av = a[x]
+                val bv = b[x]
+                val deltas = intArrayOf(
+                    abs(Color.red(av) - Color.red(bv)),
+                    abs(Color.green(av) - Color.green(bv)),
+                    abs(Color.blue(av) - Color.blue(bv)),
+                    abs(Color.alpha(av) - Color.alpha(bv))
                 )
-                maxDelta = maxOf(maxDelta, delta)
-                sum += delta
-                if (delta > 1) different++
+                var pixelDelta = 0
+                for (channel in 0..3) {
+                    val d = deltas[channel]
+                    max[channel] = maxOf(max[channel], d)
+                    sums[channel] += d
+                    if (d > 1) different[channel]++
+                    pixelDelta = maxOf(pixelDelta, d)
+                }
+                if (Color.alpha(av) == 0) refTransparent++
+                if (Color.alpha(bv) == 0) candidateTransparent++
+                if (Color.alpha(av) == 255) refOpaque++
+                if (Color.alpha(bv) == 255) candidateOpaque++
+                if (pixelDelta > 1) {
+                    pixelsDifferent++
+                    if (samples.size < 10) samples += PixelSample(x, y, av, bv)
+                }
+                maxDelta = maxOf(maxDelta, pixelDelta)
+                sumMax += pixelDelta
             }
         }
-        return PixelDiff(maxDelta, different.toInt(), sum.toDouble() / count)
+        fun channel(i: Int) = ChannelDiff(max[i], different[i].toInt(), sums[i].toDouble() / count)
+        return PixelDiff(
+            channel(0), channel(1), channel(2), channel(3),
+            pixelsDifferent.toInt(), maxDelta, sumMax.toDouble() / count,
+            refTransparent, candidateTransparent, refOpaque, candidateOpaque, samples
+        )
+    }
+
+    private fun diffMap(reference: Bitmap, candidate: Bitmap): Bitmap {
+        require(reference.width == candidate.width && reference.height == candidate.height)
+        val width = reference.width
+        val height = reference.height
+        val a = IntArray(width)
+        val b = IntArray(width)
+        val row = IntArray(width)
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until height) {
+            reference.getPixels(a, 0, width, 0, y, width, 1)
+            candidate.getPixels(b, 0, width, 0, y, width, 1)
+            for (x in 0 until width) {
+                val alphaDelta = abs(Color.alpha(a[x]) - Color.alpha(b[x]))
+                val rgbDelta = maxOf(
+                    abs(Color.red(a[x]) - Color.red(b[x])),
+                    abs(Color.green(a[x]) - Color.green(b[x])),
+                    abs(Color.blue(a[x]) - Color.blue(b[x]))
+                )
+                row[x] = when {
+                    alphaDelta > 1 -> Color.MAGENTA
+                    rgbDelta > 1 -> Color.rgb((rgbDelta * 8).coerceAtMost(255), 0, 0)
+                    else -> Color.BLACK
+                }
+            }
+            output.setPixels(row, 0, width, 0, y, width, 1)
+        }
+        return output
+    }
+
+    private fun rgba(value: Int): String =
+        "${Color.red(value)},${Color.green(value)},${Color.blue(value)},${Color.alpha(value)}"
+
+    private fun appendParityDetails(out: StringBuilder, label: String, diff: PixelDiff) {
+        fun channel(name: String, value: ChannelDiff) {
+            out.appendLine("  $name: max=${value.maxDelta}, >1=${value.different}, mean=${String.format(Locale.US, "%.4f", value.mean)}")
+        }
+        out.appendLine("$label channel diagnostics:")
+        channel("R", diff.red); channel("G", diff.green); channel("B", diff.blue); channel("A", diff.alpha)
+        out.appendLine("  Pixels >1: ${diff.pixelsDifferent} · max RGBA delta: ${diff.maxDelta} · mean max-channel delta: ${String.format(Locale.US, "%.4f", diff.mean)}")
+        out.appendLine("  Alpha counts · reference transparent/opaque: ${diff.referenceTransparent}/${diff.referenceOpaque} · candidate: ${diff.candidateTransparent}/${diff.candidateOpaque}")
+        diff.samples.forEachIndexed { index, sample ->
+            out.appendLine("  Sample ${index + 1} @(${sample.x},${sample.y}) AGSL=[${rgba(sample.reference)}] Rust=[${rgba(sample.candidate)}]")
+        }
+    }
+
+    private fun bitmapDiagnostics(label: String, bitmap: Bitmap): String {
+        val rowBytes = bitmap.rowBytes
+        val minRowBytes = Math.multiplyExact(bitmap.width, 4)
+        return "$label: config=${bitmap.config}, size=${bitmap.width}x${bitmap.height}, rowBytes=$rowBytes, minRowBytes=$minRowBytes, byteCount=${bitmap.byteCount}, hasAlpha=${bitmap.hasAlpha()}, premultiplied=${bitmap.isPremultiplied}, colorSpace=${bitmap.colorSpace}"
     }
 
     override fun onDestroy() {
