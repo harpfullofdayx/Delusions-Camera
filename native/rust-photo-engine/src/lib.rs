@@ -184,17 +184,20 @@ pub fn apply_grey_copy_rgba8_tiled(
                     let source_row = &source_chunk[source_start..source_start + row_bytes];
                     let destination_row =
                         &mut destination_chunk[destination_start..destination_start + row_bytes];
-                    destination_row.copy_from_slice(source_row);
-                    for pixel in destination_row.chunks_exact_mut(4) {
-                        let luma = (2126u32 * pixel[0] as u32
-                            + 7152u32 * pixel[1] as u32
-                            + 722u32 * pixel[2] as u32
+                    for (source_pixel, destination_pixel) in source_row
+                        .chunks_exact(4)
+                        .zip(destination_row.chunks_exact_mut(4))
+                    {
+                        let luma = (2126u32 * source_pixel[0] as u32
+                            + 7152u32 * source_pixel[1] as u32
+                            + 722u32 * source_pixel[2] as u32
                             + 5000)
                             / 10000;
                         let value = luma.min(255) as u8;
-                        pixel[0] = value;
-                        pixel[1] = value;
-                        pixel[2] = value;
+                        destination_pixel[0] = value;
+                        destination_pixel[1] = value;
+                        destination_pixel[2] = value;
+                        destination_pixel[3] = source_pixel[3];
                     }
                 }
             });
