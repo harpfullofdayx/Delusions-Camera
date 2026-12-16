@@ -182,8 +182,8 @@ pub fn apply_grey_copy_rgba8_tiled(
                     let source_start = y * source_stride;
                     let destination_start = y * destination_stride;
                     let source_row = &source_chunk[source_start..source_start + row_bytes];
-                    let destination_row = &mut destination_chunk
-                        [destination_start..destination_start + row_bytes];
+                    let destination_row =
+                        &mut destination_chunk[destination_start..destination_start + row_bytes];
                     destination_row.copy_from_slice(source_row);
                     for pixel in destination_row.chunks_exact_mut(4) {
                         let luma = (2126u32 * pixel[0] as u32
@@ -525,12 +525,17 @@ mod tests {
                     + 5000)
                     / 10000;
                 let value = luma as u8;
-                assert_eq!(&output[dst..dst + 4], &[value, value, value, source[src + 3]]);
+                assert_eq!(
+                    &output[dst..dst + 4],
+                    &[value, value, value, source[src + 3]]
+                );
             }
             if y + 1 < height {
-                assert!(output[y * destination_stride + width * 4..(y + 1) * destination_stride]
-                    .iter()
-                    .all(|value| *value == 0xCD));
+                assert!(
+                    output[y * destination_stride + width * 4..(y + 1) * destination_stride]
+                        .iter()
+                        .all(|value| *value == 0xCD)
+                );
             }
         }
     }
