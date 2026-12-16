@@ -641,6 +641,15 @@ class EngineBenchmarkActivity : Activity() {
             }
             appendLine()
             appendLine("PIXEL PARITY AGAINST RUST CPU DIRECT BITMAP · RGBA CHANNEL-BY-CHANNEL")
+            val agslValidation = requireNotNull(agslDiffResult)
+            appendLine(
+                "AGSL output validation: " + if (agslValidation.candidateOpaque == 0) {
+                    "FAIL · fully transparent output"
+                } else {
+                    "HAS OPAQUE PIXELS · inspect RGB/alpha parity below"
+                }
+            )
+            appendLine("HardwareBuffer output validation: $hardwareBufferStatus")
             appendLine("Bitmap metadata:")
             appendLine("  " + referenceInfo)
             appendLine("  " + agslBitmapInfo)
