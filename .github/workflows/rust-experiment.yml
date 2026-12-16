@@ -139,7 +139,7 @@ jobs:
             - Commit: ${{ github.sha }}
             - Rust unit tests, Android native library build, and standalone Debug APK compilation are required to pass before publication.
             - Rust and GLSL DISSOLVE kernels are experimental ports of the AGSL reference formula. Visual parity must be verified on a physical device.
-            - RGB and alpha difference maps are exported separately so alpha failures cannot hide RGB differences.
-            - AGSL and HardwareBuffer output health are reported explicitly; physical-device verification is still required.
+            - Full pipeline timing includes decode, orientation, DISSOLVE, JPEG encoding, and metadata; gallery publication is measured separately.
+            - Capture queue wait is intentionally excluded and must be measured from the camera shutter path.
 
             This is an experimental test build, not a production DELUSIONS release.
