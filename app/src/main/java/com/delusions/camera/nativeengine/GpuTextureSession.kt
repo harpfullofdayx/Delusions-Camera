@@ -50,7 +50,8 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             GLES31.GL_TEXTURE_2D, 0, 0, 0, width, height,
             GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, src
         )
-        GLES31.glFinish()
+        // Commands in one GL context are ordered. The first dependent operation
+        // or readback provides the required synchronization; avoid a global stall.
         checkGl("upload raw RGBA8 → R32UI")
     }
 
@@ -68,7 +69,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
-        GLES31.glFinish()
+        // Keep the memory barrier; defer completion waits to the consuming operation.
         checkGl("exposure compute")
     }
 
@@ -84,7 +85,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
-        GLES31.glFinish()
+        // Keep the memory barrier; defer completion waits to the consuming operation.
         checkGl("GREY compute")
     }
 
@@ -97,7 +98,8 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             0, 0, width, height,
             GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, output
         )
-        GLES31.glFinish()
+        // glReadPixels to client memory is synchronous with preceding framebuffer work.
+        // A trailing glFinish would wait a second time without adding correctness.
         checkGl("R32UI readback")
     }
 
