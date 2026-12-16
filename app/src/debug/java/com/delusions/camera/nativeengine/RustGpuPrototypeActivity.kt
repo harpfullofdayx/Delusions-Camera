@@ -13,6 +13,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -100,7 +102,24 @@ class RustGpuPrototypeActivity : Activity() {
             addView(TextView(this@RustGpuPrototypeActivity).apply { text = "GLES GPU OUTPUT"; textSize = 12f; setPadding(16, 12, 16, 4) }, matchWrap())
             addView(gpuImage, matchWrap())
         }
-        setContentView(ScrollView(this).apply { addView(layout) })
+        val scrollView = ScrollView(this).apply {
+            clipToPadding = false
+            addView(layout)
+        }
+        // Android 15 enforces edge-to-edge for targetSdk 35. Keep controls
+        // below the status bar and the final content above navigation.
+        ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                view.paddingLeft,
+                systemBars.top,
+                view.paddingRight,
+                systemBars.bottom
+            )
+            insets
+        }
+        setContentView(scrollView)
+        ViewCompat.requestApplyInsets(scrollView)
     }
 
     private fun makeImageView() = ImageView(this).apply {
