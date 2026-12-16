@@ -5,6 +5,7 @@ on:
     paths:
       - "native/rust-photo-engine/**"
       - "app/src/main/java/com/delusions/camera/nativeengine/**"
+      - "app/src/main/java/com/delusions/camera/look/**"
       - "app/src/androidTest/**"
       - "app/src/debug/**"
       - "app/build.gradle.kts"
@@ -14,6 +15,8 @@ on:
     paths:
       - "native/rust-photo-engine/**"
       - "app/src/main/java/com/delusions/camera/nativeengine/**"
+      - "app/src/main/java/com/delusions/camera/look/**"
+      - "app/src/debug/**"
       - "app/src/androidTest/**"
       - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
