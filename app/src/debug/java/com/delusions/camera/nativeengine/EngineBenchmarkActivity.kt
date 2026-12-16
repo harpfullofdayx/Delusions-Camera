@@ -241,7 +241,12 @@ class EngineBenchmarkActivity : Activity() {
         val directBitmapDiff = compare(agslBitmap, directBitmapOutput)
         val gpuDiff = compare(agslBitmap, gpuBitmap)
 
-        fun median(values: List<Long>) = values.sorted()[values.size / 2]
+        fun median(values: List<Long>): Long {
+            val sorted = values.sorted()
+            val lower = sorted[(sorted.size - 1) / 2]
+            val upper = sorted[sorted.size / 2]
+            return lower + (upper - lower) / 2
+        }
         fun p95(values: List<Long>): Long {
             val sorted = values.sorted()
             return sorted[((sorted.size * 95 + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)]
@@ -364,26 +369,30 @@ class EngineBenchmarkActivity : Activity() {
         require(reference.width == candidate.width && reference.height == candidate.height)
         val width = reference.width
         val height = reference.height
-        val count = width * height
-        val a = IntArray(count)
-        val b = IntArray(count)
-        reference.getPixels(a, 0, width, 0, 0, width, height)
-        candidate.getPixels(b, 0, width, 0, 0, width, height)
+        val count = width.toLong() * height
+        // Compare one scanline at a time. Two full-size IntArrays would add
+        // up to 128 MB at 16 MP and can distort both memory pressure and timing.
+        val a = IntArray(width)
+        val b = IntArray(width)
         var maxDelta = 0
-        var different = 0
+        var different = 0L
         var sum = 0L
-        for (i in 0 until count) {
-            val delta = maxOf(
-                abs(Color.red(a[i]) - Color.red(b[i])),
-                abs(Color.green(a[i]) - Color.green(b[i])),
-                abs(Color.blue(a[i]) - Color.blue(b[i])),
-                abs(Color.alpha(a[i]) - Color.alpha(b[i]))
-            )
-            maxDelta = maxOf(maxDelta, delta)
-            sum += delta
-            if (delta > 1) different++
+        for (y in 0 until height) {
+            reference.getPixels(a, 0, width, 0, y, width, 1)
+            candidate.getPixels(b, 0, width, 0, y, width, 1)
+            for (x in 0 until width) {
+                val delta = maxOf(
+                    abs(Color.red(a[x]) - Color.red(b[x])),
+                    abs(Color.green(a[x]) - Color.green(b[x])),
+                    abs(Color.blue(a[x]) - Color.blue(b[x])),
+                    abs(Color.alpha(a[x]) - Color.alpha(b[x]))
+                )
+                maxDelta = maxOf(maxDelta, delta)
+                sum += delta
+                if (delta > 1) different++
+            }
         }
-        return PixelDiff(maxDelta, different, sum.toDouble() / count)
+        return PixelDiff(maxDelta, different.toInt(), sum.toDouble() / count)
     }
 
     override fun onDestroy() {
@@ -394,7 +403,7 @@ class EngineBenchmarkActivity : Activity() {
     companion object {
         private const val REQUEST_PHOTO = 73
         private const val MAX_PIXELS = 16_000_000
-        private const val WARMUPS = 2
-        private const val ROUNDS = 5
+        private const val WARMUPS = 3
+        private const val ROUNDS = 30
     }
 }
