@@ -6,6 +6,7 @@ import android.opengl.EGLContext
 import android.opengl.EGLDisplay
 import android.opengl.EGLSurface
 import android.opengl.GLES31
+import android.opengl.GLES30
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -23,6 +24,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     private var texture = 0
     private var framebuffer = 0
     private var program = 0
+    private var pixelPackBuffer = 0
     private var closed = false
     var glesVersion: String = ""
         private set
@@ -109,6 +111,74 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         // glReadPixels to client memory is synchronous with preceding framebuffer work.
         // A trailing glFinish would wait a second time without adding correctness.
         checkGl("R32UI readback")
+    }
+
+    /**
+     * PBO + fence readback experiment. This measures a complete PBO readback,
+     * including fence wait and mapped-buffer copy into the caller's buffer.
+     * It is intentionally a separate path from client-memory glReadPixels.
+     */
+    fun readbackPbo(output: ByteBuffer) {
+        ensureOpen()
+        require(output.isDirect && output.remaining() >= byteCount())
+        current()
+        if (pixelPackBuffer == 0) {
+            val ids = IntArray(1)
+            GLES30.glGenBuffers(1, ids, 0)
+            pixelPackBuffer = ids[0]
+            check(pixelPackBuffer != 0) { "Could not allocate pixel-pack buffer" }
+        }
+
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pixelPackBuffer)
+        var sync = 0L
+        try {
+            GLES30.glBufferData(
+                GLES30.GL_PIXEL_PACK_BUFFER,
+                byteCount(),
+                null,
+                GLES30.GL_STREAM_READ
+            )
+            GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
+            GLES30.glReadPixels(
+                0, 0, width, height,
+                GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, 0
+            )
+            sync = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
+            check(sync != 0L) { "Could not create GPU readback fence" }
+            GLES30.glFlush()
+
+            var wait = GLES30.glClientWaitSync(
+                sync,
+                GLES30.GL_SYNC_FLUSH_COMMANDS_BIT,
+                1_000_000_000L
+            )
+            var attempts = 0
+            while (wait == GLES30.GL_TIMEOUT_EXPIRED && attempts < 9) {
+                wait = GLES30.glClientWaitSync(sync, 0, 1_000_000_000L)
+                attempts++
+            }
+            check(
+                wait == GLES30.GL_ALREADY_SIGNALED ||
+                    wait == GLES30.GL_CONDITION_SATISFIED
+            ) { "GPU PBO readback fence wait failed: 0x${wait.toString(16)}" }
+
+            val mapped = GLES30.glMapBufferRange(
+                GLES30.GL_PIXEL_PACK_BUFFER,
+                0,
+                byteCount(),
+                GLES30.GL_MAP_READ_BIT
+            ) as? ByteBuffer ?: error("Could not map pixel-pack buffer")
+            mapped.position(0)
+            mapped.limit(byteCount())
+            output.put(mapped)
+            check(GLES30.glUnmapBuffer(GLES30.GL_PIXEL_PACK_BUFFER)) {
+                "Pixel-pack buffer became invalid while mapped"
+            }
+        } finally {
+            if (sync != 0L) GLES30.glDeleteSync(sync)
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        }
+        checkGl("PBO + fence readback")
     }
 
     private fun createContext() {
@@ -235,6 +305,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         if (display != EGL14.EGL_NO_DISPLAY && context != EGL14.EGL_NO_CONTEXT) {
             EGL14.eglMakeCurrent(display, surface, surface, context)
             if (program != 0) GLES31.glDeleteProgram(program)
+            if (pixelPackBuffer != 0) GLES30.glDeleteBuffers(1, intArrayOf(pixelPackBuffer), 0)
             if (framebuffer != 0) GLES31.glDeleteFramebuffers(1, intArrayOf(framebuffer), 0)
             if (texture != 0) GLES31.glDeleteTextures(1, intArrayOf(texture), 0)
             EGL14.eglMakeCurrent(
