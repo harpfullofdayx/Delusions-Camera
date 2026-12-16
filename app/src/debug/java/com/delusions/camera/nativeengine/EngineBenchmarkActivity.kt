@@ -63,7 +63,7 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         run = Button(this).apply {
-            text = "RUN 4-ROUTE BENCHMARK"
+            text = "RUN 5-ROUTE BENCHMARK"
             isEnabled = false
             setOnClickListener { runBenchmark() }
         }
@@ -90,7 +90,7 @@ class EngineBenchmarkActivity : Activity() {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(20, 20, 20, 20)
-            text = "DELUSIONS ENGINE BENCHMARK v4\n\nSame decoded ARGB_8888 Bitmap → AGSL / Rust CPU Buffer / Rust CPU Direct Bitmap / Rust GLES Compute.\n\n3 warm-ups · 30 measured rounds.\n\nJPEG decode/EXIF/PNG export excluded from timing."
+            text = "DELUSIONS ENGINE BENCHMARK v5\n\nSame decoded ARGB_8888 Bitmap → AGSL / Rust CPU Buffer / Rust CPU Direct Bitmap / Rust GLES Compute.\n\n3 warm-ups · 30 measured rounds.\n\nJPEG decode/EXIF/PNG export excluded from timing."
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -473,6 +473,7 @@ class EngineBenchmarkActivity : Activity() {
             hardwareBufferSession?.let { sourceSession ->
                 val hbBitmap = runHardwareBufferRoute(source, sourceSession, session).bitmap
                 hardwareBufferDiffResult = compare(agslBitmap, hbBitmap)
+                files["DIFF_HARDWAREBUFFER"] = saveOutput("DIFF_HARDWAREBUFFER", diffMap(agslBitmap, hbBitmap))
                 files["RUST_GPU_HARDWAREBUFFER"] =
                     saveOutput("RUST_GPU_HARDWAREBUFFER", hbBitmap)
             }
@@ -488,7 +489,7 @@ class EngineBenchmarkActivity : Activity() {
                 requireNotNull(files["DIFF_GPU"]),
                 requireNotNull(files["RUST_GPU_PBO"]),
                 requireNotNull(files["DIFF_GPU_PBO"])
-            ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"])
+            ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"], files["DIFF_HARDWAREBUFFER"])
         } finally {
             hardwareBufferSession?.close()
             if (!source.isRecycled) source.recycle()
@@ -608,7 +609,7 @@ class EngineBenchmarkActivity : Activity() {
             appendParityDetails(this, "Rust GPU", gpuDiff)
             appendParityDetails(this, "Rust GPU PBO", gpuPboDiff)
             hardwareBufferDiff?.let {
-                appendLine("Rust GPU HardwareBuffer: max delta ${it.maxDelta} | pixels >1: ${it.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", it.mean)}")
+                appendParityDetails(this, "Rust GPU HardwareBuffer", it)
             }
             appendLine()
             appendLine("METHOD")
@@ -631,7 +632,7 @@ class EngineBenchmarkActivity : Activity() {
 
     private fun showOutputPreviews() {
         outputs.removeAllViews()
-        val labels = listOf("AGSL", "RUST CPU · BUFFER", "DIFF · CPU BUFFER (MAGENTA=ALPHA, RED=RGB)", "RUST CPU · DIRECT BITMAP", "DIFF · DIRECT BITMAP", "RUST GPU", "DIFF · GPU", "RUST GPU · PBO + FENCE", "DIFF · GPU PBO", "RUST GPU · HARDWAREBUFFER")
+        val labels = listOf("AGSL", "RUST CPU · BUFFER", "DIFF · CPU BUFFER (MAGENTA=ALPHA, RED=RGB)", "RUST CPU · DIRECT BITMAP", "DIFF · DIRECT BITMAP", "RUST GPU", "DIFF · GPU", "RUST GPU · PBO + FENCE", "DIFF · GPU PBO", "RUST GPU · HARDWAREBUFFER", "DIFF · HARDWAREBUFFER")
         lastOutputFiles.forEachIndexed { index, file ->
             val label = TextView(this).apply {
                 text = labels.getOrElse(index) { file.name }
