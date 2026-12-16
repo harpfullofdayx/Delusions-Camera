@@ -63,7 +63,7 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         run = Button(this).apply {
-            text = "RUN FAIR 3-ENGINE BENCHMARK"
+            text = "RUN 4-ROUTE BENCHMARK"
             isEnabled = false
             setOnClickListener { runBenchmark() }
         }
@@ -90,7 +90,7 @@ class EngineBenchmarkActivity : Activity() {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(20, 20, 20, 20)
-            text = "DELUSIONS ENGINE BENCHMARK v3\n\nSame decoded ARGB_8888 Bitmap → AGSL / Rust CPU / Rust GLES Compute.\n\nRust routes use bulk Bitmap.copyPixelsToBuffer/copyPixelsFromBuffer. No Kotlin per-pixel conversion.\n\n2 warm-ups · 5 measured rounds.\n\nJPEG decode/EXIF/encode excluded equally."
+            text = "DELUSIONS ENGINE BENCHMARK v4\n\nSame decoded ARGB_8888 Bitmap → AGSL / Rust CPU Buffer / Rust CPU Direct Bitmap / Rust GLES Compute.\n\n3 warm-ups · 30 measured rounds.\n\nJPEG decode/EXIF/PNG export excluded from timing."
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -122,7 +122,7 @@ class EngineBenchmarkActivity : Activity() {
             selected = data?.data
             run.isEnabled = selected != null
             report.text = if (selected != null) {
-                "PHOTO SELECTED\nReady for AGSL / Rust CPU / Rust GPU full-route comparison."
+                "PHOTO SELECTED\nReady for AGSL / Rust CPU Buffer / Rust CPU Direct Bitmap / Rust GPU full-route comparison."
             } else {
                 "No photo selected."
             }
@@ -133,6 +133,9 @@ class EngineBenchmarkActivity : Activity() {
         val uri = selected ?: return
         choose.isEnabled = false
         run.isEnabled = false
+        copy.isEnabled = false
+        saveAll.isEnabled = false
+        outputs.removeAllViews()
         report.text = "Preparing benchmark…"
         worker.execute {
             val result = runCatching {
@@ -444,10 +447,10 @@ class EngineBenchmarkActivity : Activity() {
                             throw error
                         }
                     } else {
-                        val directory = File(
-                            getExternalFilesDir(Environment.DIRECTORY_PICTURES),
-                            "DELUSIONS Benchmark"
-                        ).apply { mkdirs() }
+                        val parent = requireNotNull(
+                            getExternalFilesDir(Environment.DIRECTORY_PICTURES)
+                        ) { "App-specific Pictures directory unavailable" }
+                        val directory = File(parent, "DELUSIONS Benchmark").apply { mkdirs() }
                         file.copyTo(File(directory, file.name), overwrite = true).name
                     }
                 }
