@@ -71,7 +71,13 @@ internal object GpuLookRenderer {
                 endRecording()
             }
             val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1, usage)
+            reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                3,
+                usage or HardwareBuffer.USAGE_CPU_READ_OFTEN
+            )
             renderer = HardwareRenderer().apply {
                 setSurface(reader.surface)
                 setContentRoot(node)
@@ -82,7 +88,7 @@ internal object GpuLookRenderer {
             check(!closed) { "HardwareBuffer source session is closed" }
             val result = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
             check(result == HardwareRenderer.SYNC_OK) { "HardwareBuffer source render failed: $result" }
-            return reader.acquireNextImage() ?: error("HardwareBuffer source produced no image")
+            return reader.acquireLatestImage() ?: error("HardwareBuffer source produced no image")
         }
 
         override fun close() {
@@ -129,7 +135,13 @@ internal object GpuLookRenderer {
             }
 
             val usage = HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 1, usage)
+            reader = ImageReader.newInstance(
+                width,
+                height,
+                PixelFormat.RGBA_8888,
+                3,
+                usage or HardwareBuffer.USAGE_CPU_READ_OFTEN
+            )
             renderer = HardwareRenderer().apply {
                 setSurface(reader.surface)
                 setContentRoot(node)
@@ -141,7 +153,7 @@ internal object GpuLookRenderer {
             val result = renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
             check(result == HardwareRenderer.SYNC_OK) { "GPU render failed: $result" }
 
-            val image = reader.acquireNextImage() ?: error("GPU did not return an image")
+            val image = reader.acquireLatestImage() ?: error("GPU did not return an image")
             image.use {
                 val hardwareBuffer = it.hardwareBuffer ?: error("GPU image has no HardwareBuffer")
                 try {
