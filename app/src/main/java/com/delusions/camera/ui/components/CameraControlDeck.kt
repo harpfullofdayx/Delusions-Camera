@@ -1,6 +1,7 @@
 package com.delusions.camera.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -23,11 +24,11 @@ import com.delusions.camera.ui.theme.CameraTokens
 @Composable
 fun CameraControlDeck(
     onSwitchCamera: () -> Unit,
-    shutter: @Composable () -> Unit,
     falseColorEnabled: Boolean,
     falseColorSupported: Boolean,
     onFalseColorToggle: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    shutter: @Composable () -> Unit
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -45,21 +46,14 @@ fun CameraControlDeck(
             Modifier.size(48.dp).background(
                 if (falseColorEnabled && falseColorSupported) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 CircleShape
-            ),
+            ).clickable(enabled = falseColorSupported, onClick = onFalseColorToggle),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 "FC",
                 color = if (!falseColorSupported) CameraTokens.Palette.secondary else if (falseColorEnabled) Color.Black else CameraTokens.Palette.primary,
-                fontSize = 14.sp,
-                modifier = Modifier
+                fontSize = 14.sp
             )
-            Box(Modifier.matchParentSize().background(Color.Transparent).then(
-                if (falseColorSupported) Modifier.clickableCompat(onFalseColorToggle) else Modifier
-            ))
         }
     }
 }
-
-private fun Modifier.clickableCompat(onClick: () -> Unit): Modifier =
-    androidx.compose.foundation.clickable(onClick = onClick)
