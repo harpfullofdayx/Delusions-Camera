@@ -273,8 +273,8 @@ const ANDROID_BITMAP_RESULT_SUCCESS: i32 = 0;
 #[cfg(target_os = "android")]
 const ANDROID_BITMAP_FORMAT_RGBA_8888: u32 = 1;
 
-#[cfg(target_os = "android")]
 #[link(name = "jnigraphics")]
+#[cfg(target_os = "android")]
 unsafe extern "C" {
     fn AndroidBitmap_getInfo(
         env: *mut jni::sys::JNIEnv,
