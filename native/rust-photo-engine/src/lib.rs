@@ -348,7 +348,7 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 fn dissolve_hash(x: f32, y: f32) -> f32 {
-    ((x * 127.1 + y * 311.7).sin() * 43758.5453).fract() * 2.0 - 1.0
+    let value = (x * 127.1 + y * 311.7).sin() * 43758.5453;\n    (value - value.floor()) * 2.0 - 1.0
 }
 fn dissolve_noise(x: f32, y: f32) -> f32 {
     let ix = x.floor(); let iy = y.floor();
@@ -735,5 +735,38 @@ mod tests {
         apply_exposure_rgba8_strided(&mut p, 2, 2, 12, 2.0).unwrap();
         assert_eq!(&p[8..12], &[201, 202, 203, 204]);
         assert_eq!(&p[20..24], &[205, 206, 207, 208]);
+    }
+
+    #[test]
+    fn dissolve_is_deterministic_and_preserves_alpha() {
+        let width = 32usize;
+        let height = 24usize;
+        let mut source = vec![0u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let i = (y * width + x) * 4;
+                source[i] = ((x * 13 + y * 7) % 256) as u8;
+                source[i + 1] = ((x * 3 + y * 19) % 256) as u8;
+                source[i + 2] = ((x * 23 + y * 5) % 256) as u8;
+                source[i + 3] = ((x * 11 + y * 17) % 256) as u8;
+            }
+        }
+        let mut serial = vec![0u8; source.len()];
+        let mut parallel = vec![0u8; source.len()];
+        apply_dissolve_rgba8(&source, &mut serial, width as u32, height as u32, width * 4, width * 4, 1).unwrap();
+        apply_dissolve_rgba8(&source, &mut parallel, width as u32, height as u32, width * 4, width * 4, 4).unwrap();
+        assert_eq!(serial, parallel);
+        for i in (3..source.len()).step_by(4) {
+            assert_eq!(serial[i], source[i], "alpha changed at byte {i}");
+        }
+        assert_ne!(serial, source, "DISSOLVE unexpectedly produced an unchanged image");
+    }
+
+    #[test]
+    fn dissolve_rejects_invalid_stride_and_buffer() {
+        let source = [0u8; 64];
+        let mut output = [0u8; 64];
+        assert!(apply_dissolve_rgba8(&source, &mut output, 4, 4, 15, 16, 2).is_err());
+        assert!(apply_dissolve_rgba8(&source[..20], &mut output, 4, 4, 16, 16, 2).is_err());
     }
 }
