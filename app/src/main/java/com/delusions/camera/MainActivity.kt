@@ -2,6 +2,7 @@ package com.delusions.camera
 
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
+import com.delusions.camera.ui.components.QuickLookDial
 import com.delusions.camera.ui.components.OpticalSlider
 
 import android.Manifest
@@ -2144,6 +2145,12 @@ private fun LooksScreen(
                 }
             }
         }
+
+        QuickLookDial(
+            looks = looks,
+            selected = current,
+            onSelect = onSelect
+        )
 
         androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
             columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
