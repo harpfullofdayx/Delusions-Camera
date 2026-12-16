@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - refactor/look-modules
+      - delusions_design_revamp_experimental
 
 permissions:
   contents: write
