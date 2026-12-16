@@ -62,10 +62,8 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             "GLES 3.1 required, got $glesVersion"
         }
         texture = createTexture()
-        dissolveTexture = createTexture()
         framebuffer = createFramebuffer()
         program = createProgram()
-        dissolveProgram = createDissolveProgram()
         pixelPackBuffer = createPixelPackBuffer()
     }
 
@@ -123,6 +121,8 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     fun applyDissolve() {
         ensureOpen()
         current()
+        if (dissolveTexture == 0) dissolveTexture = createTexture()
+        if (dissolveProgram == 0) dissolveProgram = createDissolveProgram()
         GLES31.glUseProgram(dissolveProgram)
         GLES31.glUniform2i(GLES31.glGetUniformLocation(dissolveProgram, "uSize"), width, height)
         GLES31.glUniform1i(
