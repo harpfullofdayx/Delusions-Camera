@@ -3,6 +3,7 @@ package com.delusions.camera
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
 import com.delusions.camera.ui.components.QuickLookDial
+import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 
 import android.Manifest
@@ -1722,7 +1723,7 @@ private fun SettingToggle(
             Text(title, color = Color.White, fontSize = 13.sp)
             Text(description, color = Muted, fontSize = 12.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        OpticalToggle(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
