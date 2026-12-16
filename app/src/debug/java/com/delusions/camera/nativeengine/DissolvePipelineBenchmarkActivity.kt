@@ -159,6 +159,12 @@ class DissolvePipelineBenchmarkActivity : Activity() {
         AGSL("AGSL"), RUST("RUST CPU DIRECT BITMAP"), GLES("GLSL GLES COMPUTE")
     }
 
+    private class AgslDissolveRunner(source: Bitmap, shader: String) : AutoCloseable {
+        private val session = GpuLookRenderer.Session(source, shader)
+        fun process(): Bitmap = session.render()
+        override fun close() = session.close()
+    }
+
     private class GlesDissolveRunner(width: Int, height: Int) : AutoCloseable {
         private val session = GpuTextureSession(width, height)
         private val input = ByteBuffer.allocateDirect(Math.multiplyExact(Math.multiplyExact(width, height), 4))
@@ -235,25 +241,38 @@ class DissolvePipelineBenchmarkActivity : Activity() {
 
     private fun runLookBenchmark(file: File): String {
         val source = decodeUpright(file)
+        val agslInitStart = System.nanoTime()
+        val agsl = AgslDissolveRunner(source, shader)
+        val agslInitNs = System.nanoTime() - agslInitStart
+        val glesInitStart = System.nanoTime()
         val gles = GlesDissolveRunner(source.width, source.height)
+        val glesInitNs = System.nanoTime() - glesInitStart
         try {
+            fun render(route: Route): Bitmap = when (route) {
+                Route.AGSL -> agsl.process()
+                Route.RUST -> applyRoute(route, source, gles)
+                Route.GLES -> gles.process(source)
+            }
             val report = StringBuilder()
             report.appendLine("DELUSIONS · DISSOLVE LOOK BENCHMARK")
             report.appendLine("Image: " + source.width + " × " + source.height + " · " + source.width.toLong() * source.height + " px")
             report.appendLine("GL: " + gles.renderer)
             report.appendLine("Warm-ups: " + LOOK_WARMUPS + " · measured rounds: " + LOOK_ROUNDS)
+            report.appendLine("Session initialization excluded from steady-state Look timings:")
+            report.appendLine("  AGSL session init: " + nsToMs(agslInitNs) + " ms")
+            report.appendLine("  GLES context/resources init: " + nsToMs(glesInitNs) + " ms")
             report.appendLine("Timing includes route-specific upload/readback and output Bitmap creation.")
-            val reference = applyRoute(Route.AGSL, source, gles)
+            val reference = agsl.process()
             for (route in Route.values()) {
-                repeat(LOOK_WARMUPS) { applyRoute(route, source, gles).recycle() }
+                repeat(LOOK_WARMUPS) { render(route).recycle() }
                 val samples = ArrayList<Long>(LOOK_ROUNDS)
                 repeat(LOOK_ROUNDS) {
                     val started = System.nanoTime()
-                    val output = applyRoute(route, source, gles)
+                    val output = render(route)
                     samples += System.nanoTime() - started
                     output.recycle()
                 }
-                val checkOutput = if (route == Route.AGSL) reference else applyRoute(route, source, gles)
+                val checkOutput = if (route == Route.AGSL) reference else render(route)
                 val diff = sampledDifference(reference, checkOutput)
                 if (route != Route.AGSL) checkOutput.recycle()
                 report.appendLine()
@@ -266,6 +285,7 @@ class DissolvePipelineBenchmarkActivity : Activity() {
             report.appendLine("DISSOLVE is ported independently to Rust and GLSL. Visual parity must be judged separately from timing.")
             return report.toString()
         } finally {
+            agsl.close()
             gles.close()
             source.recycle()
         }
