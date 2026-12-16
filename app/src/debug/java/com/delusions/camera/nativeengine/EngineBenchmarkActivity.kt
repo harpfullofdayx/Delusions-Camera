@@ -232,11 +232,10 @@ class EngineBenchmarkActivity : Activity() {
         val warmCpu = RouteStats()
         val warmDirectBitmap = RouteStats()
         val warmGpu = RouteStats()
-        var lastAgsl: Bitmap? = null
-        var lastCpu: Bitmap? = null
-        var lastDirectBitmap: Bitmap? = null
-        var lastGpu: Bitmap? = null
-        var lastGpuPbo: Bitmap? = null
+        var cpuDiff: PixelDiff? = null
+        var directBitmapDiff: PixelDiff? = null
+        var gpuDiff: PixelDiff? = null
+        var gpuPboDiff: PixelDiff? = null
         var gpuInitNs = 0L
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
@@ -310,29 +309,26 @@ class EngineBenchmarkActivity : Activity() {
 
             repeat(ROUNDS) { round ->
                 progress("4/5 · Round ${round + 1}/$ROUNDS: AGSL…")
-                lateinit var agslOutput: Bitmap
-                val agslNs = measureNanoTime { agslOutput = GpuLookRenderer.render(source, shader) }
+                val agslNs = measureNanoTime {
+                    GpuLookRenderer.render(source, shader).recycle()
+                }
                 agsl.fullNs += agslNs
-                lastAgsl?.recycle()
-                lastAgsl = agslOutput
 
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust CPU…")
-                lateinit var cpuResult: CpuResult
+                val cpuResult: CpuResult
                 val cpuNs = measureNanoTime { cpuResult = runCpuRoute(source) }
                 cpu.fullNs += cpuNs
                 cpu.copyInNs += cpuResult.copyInNs
                 cpu.kernelNs += cpuResult.kernelNs
                 cpu.copyOutNs += cpuResult.copyOutNs
-                lastCpu?.recycle()
-                lastCpu = cpuResult.bitmap
+                cpuResult.bitmap.recycle()
 
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust direct Bitmap…")
-                lateinit var directResult: DirectBitmapResult
+                val directResult: DirectBitmapResult
                 val directNs = measureNanoTime { directResult = runDirectBitmapRoute(source) }
                 directBitmap.fullNs += directNs
                 directBitmap.kernelNs += directResult.kernelNs
-                lastDirectBitmap?.recycle()
-                lastDirectBitmap = directResult.bitmap
+                directResult.bitmap.recycle()
 
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust GPU…")
                 lateinit var gpuResult: GpuResult
@@ -343,8 +339,7 @@ class EngineBenchmarkActivity : Activity() {
                 gpu.readbackNs += gpuResult.readbackNs
                 gpu.kernelNs += gpuResult.computeNs
                 gpu.copyOutNs += gpuResult.copyOutNs
-                lastGpu?.recycle()
-                lastGpu = gpuResult.bitmap
+                gpuResult.bitmap.recycle()
 
                 progress("4/5 · Round ${round + 1}/$ROUNDS: Rust GPU PBO…")
                 lateinit var gpuPboResult: GpuResult
@@ -357,23 +352,60 @@ class EngineBenchmarkActivity : Activity() {
                 gpuPbo.readbackNs += gpuPboResult.readbackNs
                 gpuPbo.kernelNs += gpuPboResult.computeNs
                 gpuPbo.copyOutNs += gpuPboResult.copyOutNs
-                lastGpuPbo?.recycle()
-                lastGpuPbo = gpuPboResult.bitmap
+                gpuPboResult.bitmap.recycle()
             }
+
+            progress("5/5 · Validation and PNG output pass…")
+            val agslBitmap = GpuLookRenderer.render(source, shader)
+            val outputStamp = System.currentTimeMillis()
+            fun saveOutput(label: String, bitmap: Bitmap): File {
+                val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
+                try {
+                    file.outputStream().buffered().use { stream ->
+                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                            "PNG export failed for $label"
+                        }
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+                return file
+            }
+
+            val files = mutableMapOf<String, File>()
+            val cpuBitmap = runCpuRoute(source).bitmap
+            cpuDiff = compare(agslBitmap, cpuBitmap)
+            files["RUST_CPU_BUFFER"] = saveOutput("RUST_CPU_BUFFER", cpuBitmap)
+
+            val directBitmapOutput = runDirectBitmapRoute(source).bitmap
+            directBitmapDiff = compare(agslBitmap, directBitmapOutput)
+            files["RUST_CPU_DIRECT_BITMAP"] = saveOutput("RUST_CPU_DIRECT_BITMAP", directBitmapOutput)
+
+            val gpuBitmap = runGpuRoute(source, session).bitmap
+            gpuDiff = compare(agslBitmap, gpuBitmap)
+            files["RUST_GPU"] = saveOutput("RUST_GPU", gpuBitmap)
+
+            val gpuPboBitmap = runGpuRoute(source, session, usePbo = true).bitmap
+            gpuPboDiff = compare(agslBitmap, gpuPboBitmap)
+            files["RUST_GPU_PBO"] = saveOutput("RUST_GPU_PBO", gpuPboBitmap)
+
+            files["AGSL"] = saveOutput("AGSL", agslBitmap)
+            lastOutputFiles = listOf(
+                requireNotNull(files["AGSL"]),
+                requireNotNull(files["RUST_CPU_BUFFER"]),
+                requireNotNull(files["RUST_CPU_DIRECT_BITMAP"]),
+                requireNotNull(files["RUST_GPU"]),
+                requireNotNull(files["RUST_GPU_PBO"])
+            )
+            source.recycle()
         } finally {
             session.close()
         }
 
-        progress("5/5 · Checking pixel parity…")
-        val agslBitmap = requireNotNull(lastAgsl)
-        val cpuBitmap = requireNotNull(lastCpu)
-        val directBitmapOutput = requireNotNull(lastDirectBitmap)
-        val gpuBitmap = requireNotNull(lastGpu)
-        val gpuPboBitmap = requireNotNull(lastGpuPbo)
-        val cpuDiff = compare(agslBitmap, cpuBitmap)
-        val directBitmapDiff = compare(agslBitmap, directBitmapOutput)
-        val gpuDiff = compare(agslBitmap, gpuBitmap)
-        val gpuPboDiff = compare(agslBitmap, gpuPboBitmap)
+        val cpuDiff = requireNotNull(cpuDiff)
+        val directBitmapDiff = requireNotNull(directBitmapDiff)
+        val gpuDiff = requireNotNull(gpuDiff)
+        val gpuPboDiff = requireNotNull(gpuPboDiff)
 
         fun median(values: List<Long>): Long {
             val sorted = values.sorted()
@@ -464,28 +496,6 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
-        val outputStamp = System.currentTimeMillis()
-        lastOutputFiles = listOf(
-            "AGSL" to agslBitmap,
-            "RUST_CPU_BUFFER" to cpuBitmap,
-            "RUST_CPU_DIRECT_BITMAP" to directBitmapOutput,
-            "RUST_GPU" to gpuBitmap,
-            "RUST_GPU_PBO" to gpuPboBitmap
-        ).map { (label, bitmap) ->
-            val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
-            file.outputStream().buffered().use { stream ->
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    "PNG export failed for $label"
-                }
-            }
-            file
-        }
-        agslBitmap.recycle()
-        cpuBitmap.recycle()
-        directBitmapOutput.recycle()
-        gpuBitmap.recycle()
-        gpuPboBitmap.recycle()
-        source.recycle()
         return result + "\n\nOUTPUTS\nPNG · Full resolution · encoding excluded from timings\n" +
             lastOutputFiles.joinToString("\n") { it.name }
     }
@@ -632,6 +642,7 @@ class EngineBenchmarkActivity : Activity() {
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
         val input = pool?.input ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
+            input.clear()
             source.copyPixelsToBuffer(input)
             input.position(0)
         }
