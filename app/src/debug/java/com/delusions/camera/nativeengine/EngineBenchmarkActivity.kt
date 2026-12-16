@@ -150,7 +150,6 @@ class EngineBenchmarkActivity : Activity() {
             })
         } ?: error("Decode failed")
         require(source.config == Bitmap.Config.ARGB_8888) { "Source must be ARGB_8888" }
-        require(source.isMutable.not()) { "Expected immutable decoded source" }
         require(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
             "Raw RGBA benchmark path currently requires little-endian Android"
         }
