@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Build
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
@@ -277,6 +278,10 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("CONTROLLED GREY · SAME DECODED BITMAP")
             appendLine("$width x $height · ${String.format(Locale.US, "%.3f", pixels / 1_000_000.0)} MP")
             appendLine("Warm-ups: $WARMUPS · measured rounds: $ROUNDS")
+            appendLine("Android API: ${Build.VERSION.SDK_INT}")
+            appendLine("GLES vendor: ${session.glesVendor}")
+            appendLine("GLES renderer: ${session.glesRenderer}")
+            appendLine("GLES version: ${session.glesVersion}")
             appendLine("GLES context/init: ${ms(gpuInitNs)} (separate)")
             appendLine()
             appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
