@@ -43,14 +43,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_Debug_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_DesignRevamp_Experimental_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
           test -s "release/DELUSIONS_Debug_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
 
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: testing-v0.25.4-b${{ github.run_number }}
-          name: DELUSIONS v0.25.4 · Testing Build ${{ github.run_number }}
+          tag_name: design-revamp-v0.25.4-b${{ github.run_number }}
+          name: DELUSIONS Design Revamp Experimental · v0.25.4 · Build ${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           prerelease: true
           draft: false
