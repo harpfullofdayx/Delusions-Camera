@@ -250,6 +250,7 @@ class EngineBenchmarkActivity : Activity() {
         var hardwareBufferSession: GpuLookRenderer.HardwareBufferSourceSession? = null
         var hardwareBufferStatus = "UNAVAILABLE · required EGL extensions not present"
         var hardwareBufferInitNs = 0L
+        var agslDiffResult: PixelDiff? = null
         var cpuDiffResult: PixelDiff? = null
         var directBitmapDiffResult: PixelDiff? = null
         var gpuDiffResult: PixelDiff? = null
@@ -450,47 +451,86 @@ class EngineBenchmarkActivity : Activity() {
             }
 
             val files = mutableMapOf<String, File>()
+
+            // Rust Direct Bitmap is the independent opaque reference. AGSL is
+            // validated against it, never used as the reference for other routes.
+            val directBitmapOutput = runDirectBitmapRoute(source).bitmap
+            val parityReference = directBitmapOutput.copy(Bitmap.Config.ARGB_8888, false)
+                ?: error("Could not copy Rust Direct Bitmap parity reference")
+            val referenceInfo = bitmapDiagnostics("Rust Direct Bitmap reference", parityReference)
+
+            agslDiffResult = compare(parityReference, agslBitmap)
+            files["DIFF_AGSL_RGB"] = saveOutput("DIFF_AGSL_RGB", rgbDiffMap(parityReference, agslBitmap))
+            files["DIFF_AGSL_ALPHA"] = saveOutput("DIFF_AGSL_ALPHA", alphaDiffMap(parityReference, agslBitmap))
+            files["AGSL"] = saveOutput("AGSL", agslBitmap)
+
             val cpuBitmap = runCpuRoute(source).bitmap
-            cpuDiffResult = compare(agslBitmap, cpuBitmap)
+            cpuDiffResult = compare(parityReference, cpuBitmap)
             cpuBitmapInfo = bitmapDiagnostics("CPU Buffer", cpuBitmap)
-            files["DIFF_CPU_BUFFER"] = saveOutput("DIFF_CPU_BUFFER", diffMap(agslBitmap, cpuBitmap))
+            files["DIFF_CPU_BUFFER_RGB"] = saveOutput("DIFF_CPU_BUFFER_RGB", rgbDiffMap(parityReference, cpuBitmap))
+            files["DIFF_CPU_BUFFER_ALPHA"] = saveOutput("DIFF_CPU_BUFFER_ALPHA", alphaDiffMap(parityReference, cpuBitmap))
             files["RUST_CPU_BUFFER"] = saveOutput("RUST_CPU_BUFFER", cpuBitmap)
 
-            val directBitmapOutput = runDirectBitmapRoute(source).bitmap
-            directBitmapDiffResult = compare(agslBitmap, directBitmapOutput)
-            files["DIFF_DIRECT_BITMAP"] = saveOutput("DIFF_DIRECT_BITMAP", diffMap(agslBitmap, directBitmapOutput))
+            directBitmapDiffResult = compare(parityReference, directBitmapOutput)
+            files["DIFF_DIRECT_BITMAP_RGB"] = saveOutput("DIFF_DIRECT_BITMAP_RGB", rgbDiffMap(parityReference, directBitmapOutput))
+            files["DIFF_DIRECT_BITMAP_ALPHA"] = saveOutput("DIFF_DIRECT_BITMAP_ALPHA", alphaDiffMap(parityReference, directBitmapOutput))
             files["RUST_CPU_DIRECT_BITMAP"] = saveOutput("RUST_CPU_DIRECT_BITMAP", directBitmapOutput)
 
             val gpuBitmap = runGpuRoute(source, session).bitmap
-            gpuDiffResult = compare(agslBitmap, gpuBitmap)
-            files["DIFF_GPU"] = saveOutput("DIFF_GPU", diffMap(agslBitmap, gpuBitmap))
+            gpuDiffResult = compare(parityReference, gpuBitmap)
+            files["DIFF_GPU_RGB"] = saveOutput("DIFF_GPU_RGB", rgbDiffMap(parityReference, gpuBitmap))
+            files["DIFF_GPU_ALPHA"] = saveOutput("DIFF_GPU_ALPHA", alphaDiffMap(parityReference, gpuBitmap))
             files["RUST_GPU"] = saveOutput("RUST_GPU", gpuBitmap)
 
             val gpuPboBitmap = runGpuRoute(source, session, usePbo = true).bitmap
-            gpuPboDiffResult = compare(agslBitmap, gpuPboBitmap)
-            files["DIFF_GPU_PBO"] = saveOutput("DIFF_GPU_PBO", diffMap(agslBitmap, gpuPboBitmap))
+            gpuPboDiffResult = compare(parityReference, gpuPboBitmap)
+            files["DIFF_GPU_PBO_RGB"] = saveOutput("DIFF_GPU_PBO_RGB", rgbDiffMap(parityReference, gpuPboBitmap))
+            files["DIFF_GPU_PBO_ALPHA"] = saveOutput("DIFF_GPU_PBO_ALPHA", alphaDiffMap(parityReference, gpuPboBitmap))
             files["RUST_GPU_PBO"] = saveOutput("RUST_GPU_PBO", gpuPboBitmap)
 
             hardwareBufferSession?.let { sourceSession ->
                 val hbBitmap = runHardwareBufferRoute(source, sourceSession, session).bitmap
-                hardwareBufferDiffResult = compare(agslBitmap, hbBitmap)
-                files["DIFF_HARDWAREBUFFER"] = saveOutput("DIFF_HARDWAREBUFFER", diffMap(agslBitmap, hbBitmap))
+                hardwareBufferDiffResult = compare(parityReference, hbBitmap)
+                val hbDiff = requireNotNull(hardwareBufferDiffResult)
+                val totalPixels = width * height
+                hardwareBufferStatus = if (
+                    hbDiff.candidateOpaque > 0 &&
+                    hbDiff.candidateBlack < (totalPixels * 0.99).toInt()
+                ) {
+                    "PASS · output contains opaque image data"
+                } else {
+                    "FAIL · output is blank/near-black (excluded from parity winner)"
+                }
+                files["DIFF_HARDWAREBUFFER_RGB"] =
+                    saveOutput("DIFF_HARDWAREBUFFER_RGB", rgbDiffMap(parityReference, hbBitmap))
+                files["DIFF_HARDWAREBUFFER_ALPHA"] =
+                    saveOutput("DIFF_HARDWAREBUFFER_ALPHA", alphaDiffMap(parityReference, hbBitmap))
                 files["RUST_GPU_HARDWAREBUFFER"] =
                     saveOutput("RUST_GPU_HARDWAREBUFFER", hbBitmap)
             }
 
-            files["AGSL"] = saveOutput("AGSL", agslBitmap)
+            parityReference.recycle()
             lastOutputFiles = listOf(
                 requireNotNull(files["AGSL"]),
+                requireNotNull(files["DIFF_AGSL_RGB"]),
+                requireNotNull(files["DIFF_AGSL_ALPHA"]),
                 requireNotNull(files["RUST_CPU_BUFFER"]),
-                requireNotNull(files["DIFF_CPU_BUFFER"]),
+                requireNotNull(files["DIFF_CPU_BUFFER_RGB"]),
+                requireNotNull(files["DIFF_CPU_BUFFER_ALPHA"]),
                 requireNotNull(files["RUST_CPU_DIRECT_BITMAP"]),
-                requireNotNull(files["DIFF_DIRECT_BITMAP"]),
+                requireNotNull(files["DIFF_DIRECT_BITMAP_RGB"]),
+                requireNotNull(files["DIFF_DIRECT_BITMAP_ALPHA"]),
                 requireNotNull(files["RUST_GPU"]),
-                requireNotNull(files["DIFF_GPU"]),
+                requireNotNull(files["DIFF_GPU_RGB"]),
+                requireNotNull(files["DIFF_GPU_ALPHA"]),
                 requireNotNull(files["RUST_GPU_PBO"]),
-                requireNotNull(files["DIFF_GPU_PBO"])
-            ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"], files["DIFF_HARDWAREBUFFER"])
+                requireNotNull(files["DIFF_GPU_PBO_RGB"]),
+                requireNotNull(files["DIFF_GPU_PBO_ALPHA"])
+            ) + listOfNotNull(
+                files["RUST_GPU_HARDWAREBUFFER"],
+                files["DIFF_HARDWAREBUFFER_RGB"],
+                files["DIFF_HARDWAREBUFFER_ALPHA"]
+            )
         } finally {
             hardwareBufferSession?.close()
             if (!source.isRecycled) source.recycle()
@@ -520,7 +560,7 @@ class EngineBenchmarkActivity : Activity() {
         val directBitmapMedian = median(directBitmap.fullNs)
 
         val result = buildString {
-            appendLine("DELUSIONS ENGINE BENCHMARK v4")
+            appendLine("DELUSIONS ENGINE BENCHMARK v6")
             appendLine("CONTROLLED GREY · SAME DECODED BITMAP")
             appendLine("$width x $height · ${String.format(Locale.US, "%.3f", pixels / 1_000_000.0)} MP")
             appendLine("Warm-ups: $WARMUPS · measured rounds: $ROUNDS")
@@ -599,12 +639,14 @@ class EngineBenchmarkActivity : Activity() {
                 appendLine("HardwareBuffer: ${ms(p95(hardwareBuffer.fullNs))}")
             }
             appendLine()
-            appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL · RGBA CHANNEL-BY-CHANNEL")
+            appendLine("PIXEL PARITY AGAINST RUST CPU DIRECT BITMAP · RGBA CHANNEL-BY-CHANNEL")
             appendLine("Bitmap metadata:")
+            appendLine("  " + referenceInfo)
             appendLine("  " + agslBitmapInfo)
             appendLine("  " + cpuBitmapInfo)
             appendLine("  Compare uses Bitmap.getPixels() logical ARGB values, not raw backing bytes.")
             appendLine()
+            appendParityDetails(this, "AGSL output (must be independently validated)", requireNotNull(agslDiffResult))
             appendParityDetails(this, "Rust CPU Buffer", cpuDiff)
             appendParityDetails(this, "Rust CPU Direct Bitmap", directBitmapDiff)
             appendParityDetails(this, "Rust GPU", gpuDiff)
@@ -621,9 +663,9 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
             appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
             appendLine("PBO route includes fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
-            appendLine("HardwareBuffer route renders the source Bitmap into an ImageReader buffer, imports it through EGLImage, computes in place, then reads back to a Bitmap. Source render, EGLImage import, compute and readback are all included.")
+            appendLine("HardwareBuffer route is marked PASS only when its output contains opaque non-black image data; otherwise it is reported as FAIL.")
             appendLine("Warm pass reuses AGSL HardwareRenderer/ImageReader and HardwareBuffer source sessions, plus Rust direct buffers/output Bitmap.")
-            appendLine("AGSL still allocates/copies its mutable output Bitmap per frame; that renderer API has no caller-provided output target.")
+            appendLine("AGSL output is compared against the independent Rust Direct Bitmap reference; a transparent AGSL frame cannot invalidate the other routes.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
@@ -633,7 +675,7 @@ class EngineBenchmarkActivity : Activity() {
 
     private fun showOutputPreviews() {
         outputs.removeAllViews()
-        val labels = listOf("AGSL", "RUST CPU · BUFFER", "DIFF · CPU BUFFER (MAGENTA=ALPHA, RED=RGB)", "RUST CPU · DIRECT BITMAP", "DIFF · DIRECT BITMAP", "RUST GPU", "DIFF · GPU", "RUST GPU · PBO + FENCE", "DIFF · GPU PBO", "RUST GPU · HARDWAREBUFFER", "DIFF · HARDWAREBUFFER")
+        val labels = listOf("AGSL OUTPUT", "DIFF · AGSL RGB", "DIFF · AGSL ALPHA", "RUST CPU · BUFFER", "DIFF · CPU BUFFER RGB", "DIFF · CPU BUFFER ALPHA", "RUST CPU · DIRECT BITMAP", "DIFF · DIRECT BITMAP RGB", "DIFF · DIRECT BITMAP ALPHA", "RUST GPU", "DIFF · GPU RGB", "DIFF · GPU ALPHA", "RUST GPU · PBO + FENCE", "DIFF · GPU PBO RGB", "DIFF · GPU PBO ALPHA", "RUST GPU · HARDWAREBUFFER", "DIFF · HARDWAREBUFFER RGB", "DIFF · HARDWAREBUFFER ALPHA")
         lastOutputFiles.forEachIndexed { index, file ->
             val label = TextView(this).apply {
                 text = labels.getOrElse(index) { file.name }
@@ -918,7 +960,8 @@ class EngineBenchmarkActivity : Activity() {
         )
     }
 
-    private fun diffMap(reference: Bitmap, candidate: Bitmap): Bitmap {
+    /** RGB-only heat map. Alpha is visualized separately so it cannot hide RGB errors. */
+    private fun rgbDiffMap(reference: Bitmap, candidate: Bitmap): Bitmap {
         require(reference.width == candidate.width && reference.height == candidate.height)
         val width = reference.width
         val height = reference.height
@@ -930,17 +973,34 @@ class EngineBenchmarkActivity : Activity() {
             reference.getPixels(a, 0, width, 0, y, width, 1)
             candidate.getPixels(b, 0, width, 0, y, width, 1)
             for (x in 0 until width) {
-                val alphaDelta = abs(Color.alpha(a[x]) - Color.alpha(b[x]))
-                val rgbDelta = maxOf(
+                val delta = maxOf(
                     abs(Color.red(a[x]) - Color.red(b[x])),
                     abs(Color.green(a[x]) - Color.green(b[x])),
                     abs(Color.blue(a[x]) - Color.blue(b[x]))
                 )
-                row[x] = when {
-                    alphaDelta > 1 -> Color.MAGENTA
-                    rgbDelta > 1 -> Color.rgb((rgbDelta * 8).coerceAtMost(255), 0, 0)
-                    else -> Color.BLACK
-                }
+                val heat = (delta * 4).coerceAtMost(255)
+                row[x] = Color.rgb(heat, heat, heat)
+            }
+            output.setPixels(row, 0, width, 0, y, width, 1)
+        }
+        return output
+    }
+
+    /** Alpha-only grayscale heat map. */
+    private fun alphaDiffMap(reference: Bitmap, candidate: Bitmap): Bitmap {
+        require(reference.width == candidate.width && reference.height == candidate.height)
+        val width = reference.width
+        val height = reference.height
+        val a = IntArray(width)
+        val b = IntArray(width)
+        val row = IntArray(width)
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (y in 0 until height) {
+            reference.getPixels(a, 0, width, 0, y, width, 1)
+            candidate.getPixels(b, 0, width, 0, y, width, 1)
+            for (x in 0 until width) {
+                val delta = abs(Color.alpha(a[x]) - Color.alpha(b[x]))
+                row[x] = Color.rgb(delta, delta, delta)
             }
             output.setPixels(row, 0, width, 0, y, width, 1)
         }
