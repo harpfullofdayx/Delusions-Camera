@@ -1,5 +1,7 @@
 package com.delusions.camera
 
+import com.delusions.camera.ui.components.OpticalSlider
+
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -1490,9 +1492,8 @@ private fun SettingsScreen(
                     Text(if (photoFormat == "HEIF") "HEIF QUALITY" else "JPEG QUALITY", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     Text("$jpegQuality%", color = Muted, fontSize = 11.sp)
                 }
-                Slider(value = jpegQuality.toFloat(), onValueChange = { onJpegQualityChange(it.toInt().coerceIn(50, 100)) },
-                    valueRange = 50f..100f, steps = 49,
-                    colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0xFF555555)))
+                OpticalSlider(label = "JPEG QUALITY", value = jpegQuality.toFloat(), valueRange = 50f..100f,
+                    onValueChange = { onJpegQualityChange(it.toInt().coerceIn(50, 100)) })
             }
         }
         SettingToggle("SHUTTER SOUND", "Play a shutter click when taking a photo", shutterSoundEnabled, onShutterSoundChange)
@@ -1522,7 +1523,7 @@ private fun SettingsScreen(
         SettingToggle("RULE OF THIRDS", "Composition grid · never included in saved photos", showGrid, onGridChange)
         if (showGrid) {
             Text("GRID OPACITY · ${(gridOpacity * 100).toInt()}%", color = Color.White, fontSize = 11.sp)
-            Slider(value = gridOpacity, onValueChange = onGridOpacityChange, valueRange = 0.1f..1f)
+            OpticalSlider(label = "GRID OPACITY", value = gridOpacity, valueRange = 0.1f..1f, onValueChange = onGridOpacityChange)
             Text("GRID COLOR", color = Color.White, fontSize = 11.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf(Color.White, Color.Yellow, Color.Cyan, Color.Red).forEach { swatch ->
@@ -1780,8 +1781,10 @@ private fun ImageControlScreen(
             Text(selected.uppercase(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp)
             Text(String.format(Locale.US, "%.2f", current), color = Accent, fontSize = 18.sp, fontWeight = FontWeight.Medium)
         }
-        Slider(
+        OpticalSlider(
+            label = selected.uppercase(),
             value = current.coerceIn(bounds.start, bounds.endInclusive),
+            valueRange = bounds,
             onValueChange = { v ->
                 onChange(when (selected) {
                     "Exposure" -> value.copy(exposure = v)
@@ -1795,9 +1798,7 @@ private fun ImageControlScreen(
                     "Grain" -> value.copy(grain = v)
                     else -> value.copy(vignette = v)
                 })
-            },
-            valueRange = bounds,
-            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0xFF555555), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
+            }
         )
     }
 }
@@ -1817,7 +1818,7 @@ private fun AdjustmentSlider(
             Text(label.uppercase(), color = Color.White, fontSize = 12.sp)
             Text(String.format(Locale.US, "%.2f", value), color = Muted, fontSize = 11.sp)
         }
-        Slider(value = value, onValueChange = onChange, valueRange = min..max, colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color(0xFF555555), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent))
+        OpticalSlider(label = label, value = value, valueRange = min..max, onValueChange = onChange)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(low, color = Muted, fontSize = 11.sp)
             Text(high, color = Muted, fontSize = 11.sp)
@@ -1898,8 +1899,10 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
             Text(selectedParameter, color = Color.White, fontSize = 12.sp)
             Text(String.format(Locale.US, if (suffix.isEmpty()) "%.2f" else "%.0f%s", current, suffix), color = Muted, fontSize = 12.sp)
         }
-        Slider(
+        OpticalSlider(
+            label = "${selectedRange.label} ${selectedParameter}",
             value = current.coerceIn(range.start, range.endInclusive),
+            valueRange = range,
             onValueChange = { v ->
                 val updated = when (selectedParameter) {
                     "HUE" -> a.copy(hue = v)
@@ -1907,9 +1910,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                     else -> a.copy(luminance = v)
                 }
                 onChange(value.update(selectedRange, updated))
-            },
-            valueRange = range,
-            colors = SliderDefaults.colors(thumbColor = swatch, activeTrackColor = swatch, inactiveTrackColor = Color(0xFF555555), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent)
+            }
         )
     }
 }
