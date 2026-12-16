@@ -118,7 +118,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DELUSIONS-Rust-GPU-Experiment-v5-APK
-          path: DELUSIONS_Rust_GPU_Experiment_v4.apk
+          path: DELUSIONS_Rust_GPU_Experiment_v5.apk
           if-no-files-found: error
       - name: Publish experimental pre-release
         if: github.event_name == 'push'
@@ -130,7 +130,7 @@ jobs:
           prerelease: true
           draft: false
           generate_release_notes: false
-          files: DELUSIONS_Rust_GPU_Experiment_v4.apk
+          files: DELUSIONS_Rust_GPU_Experiment_v5.apk
           body: |
             Experimental DELUSIONS Rust/GLES GPU benchmark build with RGBA parity diagnostics.
 
