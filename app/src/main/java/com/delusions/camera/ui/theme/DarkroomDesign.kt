@@ -1,5 +1,7 @@
 package com.delusions.camera.ui.theme
 
+import androidx.compose.ui.unit.dp
+
 /**
  * Backwards-compatible names for screens that have not yet migrated to CameraTokens.
  * New UI code must reference CameraTokens directly.
