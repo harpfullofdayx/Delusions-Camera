@@ -160,6 +160,10 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 check(hardwareTexture != 0) { "Could not allocate HardwareBuffer texture" }
             }
             GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, hardwareTexture)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MIN_FILTER, GLES31.GL_NEAREST)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_MAG_FILTER, GLES31.GL_NEAREST)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_S, GLES31.GL_CLAMP_TO_EDGE)
+            GLES31.glTexParameteri(GLES31.GL_TEXTURE_2D, GLES31.GL_TEXTURE_WRAP_T, GLES31.GL_CLAMP_TO_EDGE)
             EGLExt.glEGLImageTargetTexture2DOES(GLES31.GL_TEXTURE_2D, eglImage)
             checkGl("HardwareBuffer EGLImage import")
             val importNs = System.nanoTime() - importStart
