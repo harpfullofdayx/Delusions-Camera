@@ -8,6 +8,7 @@ on:
       - "app/src/main/java/com/delusions/camera/look/**"
       - "app/src/androidTest/**"
       - "app/src/debug/**"
+      - "app/src/debug/AndroidManifest.xml"
       - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
   pull_request:
@@ -113,31 +114,31 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug --stacktrace
       - name: Prepare experimental APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v6.apk
+          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_DISSOLVE_Benchmark_v0.25.4_B${{ github.run_number }}.apk
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DELUSIONS-Rust-GPU-Experiment-v6-APK
+          name: DELUSIONS-DISSOLVE-Benchmark-v0.25.4-B${{ github.run_number }}
           path: DELUSIONS_Rust_GPU_Experiment_v6.apk
           if-no-files-found: error
       - name: Publish experimental pre-release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rust-gpu-prototype-b68
+          tag_name: dissolve-benchmark-b${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Rust GPU Prototype · build 68
+          name: DISSOLVE Benchmark · build ${{ github.run_number }}
           prerelease: true
           draft: false
           generate_release_notes: false
           files: DELUSIONS_Rust_GPU_Experiment_v6.apk
           body: |
-            Experimental DELUSIONS Rust/GLES GPU benchmark build with repaired ImageReader acquisition and independent pixel-parity diagnostics.
+            Experimental DELUSIONS DISSOLVE benchmark build. Includes AGSL, Rust CPU Direct Bitmap, and GLSL GLES Compute routes, plus isolated Look and full photo-pipeline timing.
 
             - Branch: Delusions-Rust-GPUTEXTURE-experiment
             - Commit: ${{ github.sha }}
             - Rust unit tests, Android native library build, and standalone Debug APK compilation are required to pass before publication.
-            - Uses Rust CPU Direct Bitmap as the independent opaque parity reference; AGSL is validated separately.
+            - Rust and GLSL DISSOLVE kernels are experimental ports of the AGSL reference formula. Visual parity must be verified on a physical device.
             - RGB and alpha difference maps are exported separately so alpha failures cannot hide RGB differences.
             - AGSL and HardwareBuffer output health are reported explicitly; physical-device verification is still required.
 
