@@ -40,7 +40,8 @@ fun OpticalSlider(
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-    val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+    val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
+    val fraction = ((clampedValue - valueRange.start) / span).coerceIn(0f, 1f)
 
     fun valueAt(x: Float, width: Float): Float {
         val inset = horizontalInsetPx
@@ -53,12 +54,16 @@ fun OpticalSlider(
         modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
-            .sizeIn(minHeight = CameraTokens.Control.minimumTouchTarget)
+             .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             .clip(CircleShape)
             .semantics {
                 contentDescription = label
                 role = Role.Slider
-                progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
+                progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange)
+                setProgress { requested ->
+                    latestOnValueChange(requested.coerceIn(valueRange.start, valueRange.endInclusive))
+                    true
+                }
             }
             .pointerInput(valueRange.start, valueRange.endInclusive) {
                 detectTapGestures { point ->
