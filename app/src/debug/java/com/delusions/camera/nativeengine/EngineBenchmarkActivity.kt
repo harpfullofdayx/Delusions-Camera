@@ -281,7 +281,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Bitmap → direct buffer: ${ms(median(gpu.copyInNs))}")
             appendLine("GPU upload:             ${ms(median(gpu.uploadNs))}")
             appendLine("GPU readback:            ${ms(median(gpu.readbackNs))}")
-            appendLine("GPU compute + finish:   ${ms(median(gpu.kernelNs))}")
+            appendLine("GPU dispatch submit:     ${ms(median(gpu.kernelNs))}")
             appendLine("Direct buffer → Bitmap: ${ms(median(gpu.copyOutNs))}")
             appendLine()
             appendLine("P95 FULL ROUTE")
@@ -297,7 +297,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Rust CPU Direct Bitmap uses Android NDK Bitmap lockPixels and row-stride-aware native processing.")
             appendLine("No Kotlin getPixels/setPixels or per-pixel channel conversion in timed Rust routes.")
             appendLine("CPU kernel timing excludes bitmap copies; full route includes both copies and output Bitmap creation.")
-            appendLine("GPU full route includes upload, compute, readback and output Bitmap reconstruction.")
+            appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
+            appendLine("GPU dispatch timing is CPU submission time; completion is included in synchronous readback timing.")
             appendLine("JPEG decode/EXIF/encode excluded equally. Run 3 times on a cool device and compare medians.")
         }
         agslBitmap.recycle()
