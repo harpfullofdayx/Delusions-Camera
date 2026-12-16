@@ -240,6 +240,7 @@ class EngineBenchmarkActivity : Activity() {
         var gpuPboDiffResult: PixelDiff? = null
         var gpuInitNs = 0L
         var poolInitNs = 0L
+        var agslSessionInitNs = 0L
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
         gpuInitNs = System.nanoTime() - sessionStart
@@ -257,18 +258,23 @@ class EngineBenchmarkActivity : Activity() {
             }
 
             progress("4/5 · Warm resource reuse pass…")
-            val poolStartNs = System.nanoTime()
-            val memoryPool = BenchmarkMemoryPool(width, height)
-            poolInitNs = System.nanoTime() - poolStartNs
-        try {
-            repeat(ROUNDS) { round ->
-                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
-                lateinit var warmAgslOutput: Bitmap
-                val agslNs = measureNanoTime {
-                    warmAgslOutput = GpuLookRenderer.render(source, shader)
-                }
-                warmAgslOutput.recycle()
-                warmAgsl.fullNs += agslNs
+            check(GpuLookRenderer.isSupported()) { "AGSL still renderer requires Android 13+" }
+            val agslSessionStartNs = System.nanoTime()
+            val agslSession = GpuLookRenderer.Session(source, shader)
+            agslSessionInitNs = System.nanoTime() - agslSessionStartNs
+            try {
+                val poolStartNs = System.nanoTime()
+                val memoryPool = BenchmarkMemoryPool(width, height)
+                poolInitNs = System.nanoTime() - poolStartNs
+                try {
+                    repeat(ROUNDS) { round ->
+                        progress("4/5 · Warm pass ${round + 1}/$ROUNDS: AGSL…")
+                        lateinit var warmAgslOutput: Bitmap
+                        val agslNs = measureNanoTime {
+                            warmAgslOutput = agslSession.render()
+                        }
+                        warmAgslOutput.recycle()
+                        warmAgsl.fullNs += agslNs
 
                 progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust CPU…")
                 val cpuResult: CpuResult
@@ -307,10 +313,13 @@ class EngineBenchmarkActivity : Activity() {
                 warmGpuPbo.readbackNs += pboResult.readbackNs
                 warmGpuPbo.kernelNs += pboResult.computeNs
                 warmGpuPbo.copyOutNs += pboResult.copyOutNs
+                    }
+                } finally {
+                    memoryPool.close()
+                }
+            } finally {
+                agslSession.close()
             }
-        } finally {
-            memoryPool.close()
-        }
 
             repeat(ROUNDS) { round ->
                 progress("4/5 · Round ${round + 1}/$ROUNDS: AGSL…")
@@ -441,6 +450,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GLES vendor: ${session.glesVendor}")
             appendLine("GLES renderer: ${session.glesRenderer}")
             appendLine("GLES version: ${session.glesVersion}")
+            appendLine("AGSL reusable session init: ${ms(agslSessionInitNs)} (separate)")
             appendLine("GLES context/init: ${ms(gpuInitNs)} (separate)")
             appendLine("Warm memory-pool allocation: ${ms(poolInitNs)} (separate)")
             appendLine()
@@ -449,7 +459,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Note: GLES context, shader, texture and framebuffer are shared/warm in both passes.")
             appendLine()
             appendLine("WARM FULL ROUTE · REUSED RUST BUFFERS + OUTPUT BITMAPS")
-            appendLine("AGSL (renderer-managed allocations): ${ms(median(warmAgsl.fullNs))}")
+            appendLine("AGSL · reusable HardwareRenderer session: ${ms(median(warmAgsl.fullNs))}")
             appendLine("Rust CPU · DirectBuffer: ${ms(median(warmCpu.fullNs))}")
             appendLine("Rust CPU · Direct Bitmap: ${ms(median(warmDirectBitmap.fullNs))}")
             appendLine("Rust GLES GPU · client readback: ${ms(median(warmGpu.fullNs))}")
@@ -501,7 +511,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
             appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
             appendLine("PBO route includes fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
-            appendLine("Warm pass reuses Rust direct buffers and output Bitmaps; AGSL retains its renderer-managed allocation path.")
+            appendLine("Warm pass reuses the AGSL HardwareRenderer/ImageReader session and Rust direct buffers/output Bitmap.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
