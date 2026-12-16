@@ -119,7 +119,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: DELUSIONS-DISSOLVE-Benchmark-v0.25.4-B${{ github.run_number }}
-          path: DELUSIONS_Rust_GPU_Experiment_v6.apk
+          path: DELUSIONS_DISSOLVE_Benchmark_v0.25.4_B${{ github.run_number }}.apk
           if-no-files-found: error
       - name: Publish experimental pre-release
         if: github.event_name == 'push'
@@ -131,7 +131,7 @@ jobs:
           prerelease: true
           draft: false
           generate_release_notes: false
-          files: DELUSIONS_Rust_GPU_Experiment_v6.apk
+          files: DELUSIONS_DISSOLVE_Benchmark_v0.25.4_B${{ github.run_number }}.apk
           body: |
             Experimental DELUSIONS DISSOLVE benchmark build. Includes AGSL, Rust CPU Direct Bitmap, and GLSL GLES Compute routes, plus isolated Look and full photo-pipeline timing.
 
