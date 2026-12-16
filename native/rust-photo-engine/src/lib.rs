@@ -275,7 +275,6 @@ const ANDROID_BITMAP_FORMAT_RGBA_8888: u32 = 1;
 
 #[cfg(target_os = "android")]
 #[link(name = "jnigraphics")]
-
 unsafe extern "C" {
     fn AndroidBitmap_getInfo(
         env: *mut jni::sys::JNIEnv,
@@ -309,15 +308,25 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
     let input_raw = input.as_raw();
     let output_raw = output.as_raw();
     let mut input_info = AndroidBitmapInfo {
-        width: 0, height: 0, stride: 0, format: 0, flags: 0,
+        width: 0,
+        height: 0,
+        stride: 0,
+        format: 0,
+        flags: 0,
     };
     let mut output_info = AndroidBitmapInfo {
-        width: 0, height: 0, stride: 0, format: 0, flags: 0,
+        width: 0,
+        height: 0,
+        stride: 0,
+        format: 0,
+        flags: 0,
     };
 
     let info_ok = unsafe {
-        AndroidBitmap_getInfo(raw_env, input_raw, &mut input_info) == ANDROID_BITMAP_RESULT_SUCCESS
-            && AndroidBitmap_getInfo(raw_env, output_raw, &mut output_info) == ANDROID_BITMAP_RESULT_SUCCESS
+        AndroidBitmap_getInfo(raw_env, input_raw, &mut input_info)
+            == ANDROID_BITMAP_RESULT_SUCCESS
+            && AndroidBitmap_getInfo(raw_env, output_raw, &mut output_info)
+                == ANDROID_BITMAP_RESULT_SUCCESS
     };
     if !info_ok
         || input_info.width == 0
@@ -334,20 +343,24 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
 
     let mut input_pixels: *mut std::ffi::c_void = std::ptr::null_mut();
     let mut output_pixels: *mut std::ffi::c_void = std::ptr::null_mut();
-    if unsafe { AndroidBitmap_lockPixels(raw_env, input_raw, &mut input_pixels) } != ANDROID_BITMAP_RESULT_SUCCESS
+    if unsafe { AndroidBitmap_lockPixels(raw_env, input_raw, &mut input_pixels) }
+        != ANDROID_BITMAP_RESULT_SUCCESS
         || input_pixels.is_null()
     {
         return -3;
     }
 
-    if unsafe { AndroidBitmap_lockPixels(raw_env, output_raw, &mut output_pixels) } != ANDROID_BITMAP_RESULT_SUCCESS
+    if unsafe { AndroidBitmap_lockPixels(raw_env, output_raw, &mut output_pixels) }
+        != ANDROID_BITMAP_RESULT_SUCCESS
         || output_pixels.is_null()
     {
-        unsafe { AndroidBitmap_unlockPixels(raw_env, input_raw); }
+        unsafe {
+            AndroidBitmap_unlockPixels(raw_env, input_raw);
+        }
         return -4;
     }
 
-    let row_bytes = (input_info.width as usize) * 4;
+    let row_bytes = input_info.width as usize * 4;
     let input_stride = input_info.stride as usize;
     let output_stride = output_info.stride as usize;
     let height = input_info.height as usize;
@@ -363,18 +376,23 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
                 let luma = (2126u32 * px[0] as u32
                     + 7152u32 * px[1] as u32
                     + 722u32 * px[2] as u32
-                    + 5000) / 10000;
+                    + 5000)
+                    / 10000;
                 let value = luma.min(255) as u8;
                 px[0] = value;
                 px[1] = value;
                 px[2] = value;
             }
         }
-    })).is_ok();
+    }))
+    .is_ok();
 
     let output_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, output_raw) };
     let input_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, input_raw) };
-    if success && output_unlock == ANDROID_BITMAP_RESULT_SUCCESS && input_unlock == ANDROID_BITMAP_RESULT_SUCCESS {
+    if success
+        && output_unlock == ANDROID_BITMAP_RESULT_SUCCESS
+        && input_unlock == ANDROID_BITMAP_RESULT_SUCCESS
+    {
         0
     } else {
         -5
