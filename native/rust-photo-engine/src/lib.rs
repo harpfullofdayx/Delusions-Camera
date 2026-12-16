@@ -119,6 +119,90 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
     }
 }
 
+/// Copies and converts an RGBA8 image using disjoint row bands. Source and
+/// destination may have different row strides; padding bytes are left untouched.
+pub fn apply_grey_copy_rgba8_tiled(
+    source: &[u8],
+    destination: &mut [u8],
+    width: u32,
+    height: u32,
+    source_stride: usize,
+    destination_stride: usize,
+    requested_threads: usize,
+) -> Result<(), &'static str> {
+    if width == 0 || height == 0 {
+        return Err("zero dimensions");
+    }
+    let row_bytes = (width as usize)
+        .checked_mul(4)
+        .ok_or("dimension overflow")?;
+    if source_stride < row_bytes || destination_stride < row_bytes {
+        return Err("stride smaller than RGBA row");
+    }
+    let source_len = source_stride
+        .checked_mul(height as usize - 1)
+        .and_then(|v| v.checked_add(row_bytes))
+        .ok_or("dimension overflow")?;
+    let destination_len = destination_stride
+        .checked_mul(height as usize - 1)
+        .and_then(|v| v.checked_add(row_bytes))
+        .ok_or("dimension overflow")?;
+    if source.len() < source_len || destination.len() < destination_len {
+        return Err("buffer too small");
+    }
+
+    let workers = requested_threads.max(1).min(height as usize);
+    let rows_per_worker = (height as usize).div_ceil(workers);
+    std::thread::scope(|scope| {
+        let mut source_remaining = &source[..source_len];
+        let mut destination_remaining = &mut destination[..destination_len];
+        let mut remaining_rows = height as usize;
+
+        while remaining_rows > 0 {
+            let rows = rows_per_worker.min(remaining_rows);
+            let source_chunk_len = if rows == remaining_rows {
+                source_remaining.len()
+            } else {
+                rows * source_stride
+            };
+            let destination_chunk_len = if rows == remaining_rows {
+                destination_remaining.len()
+            } else {
+                rows * destination_stride
+            };
+            let (source_chunk, source_tail) = source_remaining.split_at(source_chunk_len);
+            let (destination_chunk, destination_tail) =
+                destination_remaining.split_at_mut(destination_chunk_len);
+            source_remaining = source_tail;
+            destination_remaining = destination_tail;
+            remaining_rows -= rows;
+
+            scope.spawn(move || {
+                for y in 0..rows {
+                    let source_start = y * source_stride;
+                    let destination_start = y * destination_stride;
+                    let source_row = &source_chunk[source_start..source_start + row_bytes];
+                    let destination_row = &mut destination_chunk
+                        [destination_start..destination_start + row_bytes];
+                    destination_row.copy_from_slice(source_row);
+                    for pixel in destination_row.chunks_exact_mut(4) {
+                        let luma = (2126u32 * pixel[0] as u32
+                            + 7152u32 * pixel[1] as u32
+                            + 722u32 * pixel[2] as u32
+                            + 5000)
+                            / 10000;
+                        let value = luma.min(255) as u8;
+                        pixel[0] = value;
+                        pixel[1] = value;
+                        pixel[2] = value;
+                    }
+                }
+            });
+        }
+    });
+    Ok(())
+}
+
 pub fn apply_exposure_rgba8_strided(
     pixels: &mut [u8],
     width: u32,
@@ -359,32 +443,36 @@ pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_
     let input_stride = input_info.stride as usize;
     let output_stride = output_info.stride as usize;
     let height = input_info.height as usize;
-    let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        let src = input_pixels.cast::<u8>();
-        let dst = output_pixels.cast::<u8>();
-        for y in 0..height {
-            let src_row = src.add(y * input_stride);
-            let dst_row = dst.add(y * output_stride);
-            std::ptr::copy_nonoverlapping(src_row, dst_row, row_bytes);
-            let row = std::slice::from_raw_parts_mut(dst_row, row_bytes);
-            for px in row.chunks_exact_mut(4) {
-                let luma = (2126u32 * px[0] as u32
-                    + 7152u32 * px[1] as u32
-                    + 722u32 * px[2] as u32
-                    + 5000)
-                    / 10000;
-                let value = luma.min(255) as u8;
-                px[0] = value;
-                px[1] = value;
-                px[2] = value;
-            }
-        }
-    }))
-    .is_ok();
+    let input_len = input_stride
+        .checked_mul(height - 1)
+        .and_then(|value| value.checked_add(row_bytes));
+    let output_len = output_stride
+        .checked_mul(height - 1)
+        .and_then(|value| value.checked_add(row_bytes));
+
+    let result = match (input_len, output_len) {
+        (Some(input_len), Some(output_len)) => unsafe {
+            let src = std::slice::from_raw_parts(input_pixels.cast::<u8>(), input_len);
+            let dst = std::slice::from_raw_parts_mut(output_pixels.cast::<u8>(), output_len);
+            let threads = std::thread::available_parallelism()
+                .map(usize::from)
+                .unwrap_or(1);
+            apply_grey_copy_rgba8_tiled(
+                src,
+                dst,
+                input_info.width,
+                input_info.height,
+                input_stride,
+                output_stride,
+                threads,
+            )
+        },
+        _ => Err("dimension overflow"),
+    };
 
     let output_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, output_raw) };
     let input_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, input_raw) };
-    if success
+    if result.is_ok()
         && output_unlock == ANDROID_BITMAP_RESULT_SUCCESS
         && input_unlock == ANDROID_BITMAP_RESULT_SUCCESS
     {
@@ -403,6 +491,48 @@ mod tests {
         let mut p = [255, 0, 0, 77, 0, 255, 0, 99, 0, 0, 255, 55];
         apply_grey_rgba8_strided(&mut p, 3, 1, 12).unwrap();
         assert_eq!(p, [54, 54, 54, 77, 182, 182, 182, 99, 18, 18, 18, 55]);
+    }
+
+    #[test]
+    fn tiled_grey_copy_matches_serial_and_preserves_padding() {
+        let width = 3usize;
+        let height = 7usize;
+        let source_stride = 16usize;
+        let destination_stride = 20usize;
+        let mut source = vec![0u8; source_stride * (height - 1) + width * 4];
+        for (index, value) in source.iter_mut().enumerate() {
+            *value = (index % 251) as u8;
+        }
+        let mut output = vec![0xCDu8; destination_stride * (height - 1) + width * 4];
+        apply_grey_copy_rgba8_tiled(
+            &source,
+            &mut output,
+            width as u32,
+            height as u32,
+            source_stride,
+            destination_stride,
+            4,
+        )
+        .unwrap();
+
+        for y in 0..height {
+            for x in 0..width {
+                let src = y * source_stride + x * 4;
+                let dst = y * destination_stride + x * 4;
+                let luma = (2126u32 * source[src] as u32
+                    + 7152u32 * source[src + 1] as u32
+                    + 722u32 * source[src + 2] as u32
+                    + 5000)
+                    / 10000;
+                let value = luma as u8;
+                assert_eq!(&output[dst..dst + 4], &[value, value, value, source[src + 3]]);
+            }
+            if y + 1 < height {
+                assert!(output[y * destination_stride + width * 4..(y + 1) * destination_stride]
+                    .iter()
+                    .all(|value| *value == 0xCD));
+            }
+        }
     }
 
     #[test]
