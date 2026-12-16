@@ -13,7 +13,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
@@ -59,7 +58,6 @@ fun OpticalSlider(
             .clip(CircleShape)
             .semantics {
                 contentDescription = label
-                role = Role.Slider
                 progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange)
                 setProgress { requested ->
                     latestOnValueChange(requested.coerceIn(valueRange.start, valueRange.endInclusive))
