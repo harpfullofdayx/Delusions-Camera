@@ -255,6 +255,126 @@ fn process(
     }
 }
 
+
+// Android NDK Bitmap access. This path keeps pixels in Bitmap-owned memory and
+// avoids allocating/copying through a Java DirectByteBuffer.
+#[repr(C)]
+struct AndroidBitmapInfo {
+    width: u32,
+    height: u32,
+    stride: u32,
+    format: u32,
+    flags: u32,
+}
+
+const ANDROID_BITMAP_RESULT_SUCCESS: i32 = 0;
+const ANDROID_BITMAP_FORMAT_RGBA_8888: u32 = 1;
+
+#[link(name = "jnigraphics")]
+unsafe extern "C" {
+    fn AndroidBitmap_getInfo(
+        env: *mut jni::sys::JNIEnv,
+        bitmap: jni::sys::jobject,
+        info: *mut AndroidBitmapInfo,
+    ) -> i32;
+    fn AndroidBitmap_lockPixels(
+        env: *mut jni::sys::JNIEnv,
+        bitmap: jni::sys::jobject,
+        pixels: *mut *mut std::ffi::c_void,
+    ) -> i32;
+    fn AndroidBitmap_unlockPixels(
+        env: *mut jni::sys::JNIEnv,
+        bitmap: jni::sys::jobject,
+    ) -> i32;
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyGreyBitmap(
+    env: JNIEnv,
+    _class: JClass,
+    input: jni::objects::JObject,
+    output: jni::objects::JObject,
+) -> jint {
+    if input.is_null() || output.is_null() {
+        return -1;
+    }
+
+    let raw_env = env.get_raw();
+    let input_raw = input.as_raw();
+    let output_raw = output.as_raw();
+    let mut input_info = AndroidBitmapInfo {
+        width: 0, height: 0, stride: 0, format: 0, flags: 0,
+    };
+    let mut output_info = AndroidBitmapInfo {
+        width: 0, height: 0, stride: 0, format: 0, flags: 0,
+    };
+
+    let info_ok = unsafe {
+        AndroidBitmap_getInfo(raw_env, input_raw, &mut input_info) == ANDROID_BITMAP_RESULT_SUCCESS
+            && AndroidBitmap_getInfo(raw_env, output_raw, &mut output_info) == ANDROID_BITMAP_RESULT_SUCCESS
+    };
+    if !info_ok
+        || input_info.width == 0
+        || input_info.height == 0
+        || input_info.width != output_info.width
+        || input_info.height != output_info.height
+        || input_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        || output_info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        || input_info.stride < input_info.width.saturating_mul(4)
+        || output_info.stride < output_info.width.saturating_mul(4)
+    {
+        return -2;
+    }
+
+    let mut input_pixels: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut output_pixels: *mut std::ffi::c_void = std::ptr::null_mut();
+    if unsafe { AndroidBitmap_lockPixels(raw_env, input_raw, &mut input_pixels) } != ANDROID_BITMAP_RESULT_SUCCESS
+        || input_pixels.is_null()
+    {
+        return -3;
+    }
+
+    if unsafe { AndroidBitmap_lockPixels(raw_env, output_raw, &mut output_pixels) } != ANDROID_BITMAP_RESULT_SUCCESS
+        || output_pixels.is_null()
+    {
+        unsafe { AndroidBitmap_unlockPixels(raw_env, input_raw); }
+        return -4;
+    }
+
+    let row_bytes = (input_info.width as usize) * 4;
+    let input_stride = input_info.stride as usize;
+    let output_stride = output_info.stride as usize;
+    let height = input_info.height as usize;
+    let success = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
+        let src = input_pixels.cast::<u8>();
+        let dst = output_pixels.cast::<u8>();
+        for y in 0..height {
+            let src_row = src.add(y * input_stride);
+            let dst_row = dst.add(y * output_stride);
+            std::ptr::copy_nonoverlapping(src_row, dst_row, row_bytes);
+            let row = std::slice::from_raw_parts_mut(dst_row, row_bytes);
+            for px in row.chunks_exact_mut(4) {
+                let luma = (2126u32 * px[0] as u32
+                    + 7152u32 * px[1] as u32
+                    + 722u32 * px[2] as u32
+                    + 5000) / 10000;
+                let value = luma.min(255) as u8;
+                px[0] = value;
+                px[1] = value;
+                px[2] = value;
+            }
+        }
+    })).is_ok();
+
+    let output_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, output_raw) };
+    let input_unlock = unsafe { AndroidBitmap_unlockPixels(raw_env, input_raw) };
+    if success && output_unlock == ANDROID_BITMAP_RESULT_SUCCESS && input_unlock == ANDROID_BITMAP_RESULT_SUCCESS {
+        0
+    } else {
+        -5
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
