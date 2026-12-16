@@ -120,7 +120,8 @@ class EngineBenchmarkActivity : Activity() {
         val fullNs: MutableList<Long> = mutableListOf(),
         val copyInNs: MutableList<Long> = mutableListOf(),
         val kernelNs: MutableList<Long> = mutableListOf(),
-        val transferNs: MutableList<Long> = mutableListOf(),
+        val uploadNs: MutableList<Long> = mutableListOf(),
+        val readbackNs: MutableList<Long> = mutableListOf(),
         val copyOutNs: MutableList<Long> = mutableListOf()
     )
 
@@ -204,7 +205,8 @@ class EngineBenchmarkActivity : Activity() {
                 val gpuNs = measureNanoTime { gpuResult = runGpuRoute(source, session) }
                 gpu.fullNs += gpuNs
                 gpu.copyInNs += gpuResult.copyInNs
-                gpu.transferNs += gpuResult.uploadNs + gpuResult.readbackNs
+                gpu.uploadNs += gpuResult.uploadNs
+                gpu.readbackNs += gpuResult.readbackNs
                 gpu.kernelNs += gpuResult.computeNs
                 gpu.copyOutNs += gpuResult.copyOutNs
                 lastGpu?.recycle()
@@ -253,7 +255,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine()
             appendLine("RUST GPU BREAKDOWN · MEDIANS")
             appendLine("Bitmap → direct buffer: ${ms(median(gpu.copyInNs))}")
-            appendLine("GPU upload:             ${ms(median(gpu.transferNs.mapIndexed { i, _ -> gpu.transferNs[i] }))} (upload + readback combined)")
+            appendLine("GPU upload:             ${ms(median(gpu.uploadNs))}")
+            appendLine("GPU readback:            ${ms(median(gpu.readbackNs))}")
             appendLine("GPU compute + finish:   ${ms(median(gpu.kernelNs))}")
             appendLine("Direct buffer → Bitmap: ${ms(median(gpu.copyOutNs))}")
             appendLine()
