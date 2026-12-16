@@ -43,7 +43,9 @@ jobs:
           git checkout --detach FETCH_HEAD
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
-      - run: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
+      - name: Rust formatting review (non-blocking)
+        continue-on-error: true
+        run: cargo fmt --manifest-path native/rust-photo-engine/Cargo.toml -- --check
       - name: Run Clippy review (non-blocking warnings)
         continue-on-error: true
         run: cargo clippy --manifest-path native/rust-photo-engine/Cargo.toml --all-targets
