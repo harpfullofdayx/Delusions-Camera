@@ -162,6 +162,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             checkGl("HardwareBuffer EGLImage import")
             val importNs = System.nanoTime() - importStart
 
+            GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
             attachTextureToFramebuffer(hardwareTexture)
             check(
                 GLES31.glCheckFramebufferStatus(GLES31.GL_FRAMEBUFFER) ==
