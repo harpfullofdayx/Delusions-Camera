@@ -257,6 +257,8 @@ class EngineBenchmarkActivity : Activity() {
         var gpuInitNs = 0L
         var poolInitNs = 0L
         var agslSessionInitNs = 0L
+        var agslBitmapInfo = ""
+        var cpuBitmapInfo = ""
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
         gpuInitNs = System.nanoTime() - sessionStart
@@ -431,7 +433,7 @@ class EngineBenchmarkActivity : Activity() {
 
             progress("5/5 · Validation and PNG output pass…")
             val agslBitmap = GpuLookRenderer.render(source, shader)
-            val agslBitmapInfo = bitmapDiagnostics("AGSL", agslBitmap)
+            agslBitmapInfo = bitmapDiagnostics("AGSL", agslBitmap)
             val outputStamp = System.currentTimeMillis()
             fun saveOutput(label: String, bitmap: Bitmap): File {
                 val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
@@ -448,7 +450,6 @@ class EngineBenchmarkActivity : Activity() {
             }
 
             val files = mutableMapOf<String, File>()
-            var cpuBitmapInfo = ""
             val cpuBitmap = runCpuRoute(source).bitmap
             cpuDiffResult = compare(agslBitmap, cpuBitmap)
             cpuBitmapInfo = bitmapDiagnostics("CPU Buffer", cpuBitmap)
