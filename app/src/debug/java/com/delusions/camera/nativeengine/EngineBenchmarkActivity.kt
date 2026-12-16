@@ -2,6 +2,8 @@ package com.delusions.camera.nativeengine
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -35,6 +37,7 @@ class EngineBenchmarkActivity : Activity() {
     private var selected: android.net.Uri? = null
     private lateinit var choose: Button
     private lateinit var run: Button
+    private lateinit var copy: Button
     private lateinit var report: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +58,16 @@ class EngineBenchmarkActivity : Activity() {
             isEnabled = false
             setOnClickListener { runBenchmark() }
         }
+        copy = Button(this).apply {
+            text = "COPY REPORT"
+            isEnabled = false
+            setOnClickListener {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("DELUSIONS benchmark report", report.text))
+                text = "COPIED"
+                postDelayed({ text = "COPY REPORT" }, 1400)
+            }
+        }
         report = TextView(this).apply {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -65,6 +78,7 @@ class EngineBenchmarkActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(choose, params())
             addView(run, params())
+            addView(copy, params())
             addView(report, params())
         }
         val scroll = ScrollView(this).apply { clipToPadding = false; addView(content) }
@@ -112,6 +126,7 @@ class EngineBenchmarkActivity : Activity() {
                 report.text = result.getOrElse {
                     "BENCHMARK FAILED: ${it.javaClass.simpleName}: ${it.message}"
                 }
+                copy.isEnabled = result.isSuccess
             }
         }
     }
