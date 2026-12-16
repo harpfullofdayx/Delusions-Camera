@@ -17,12 +17,17 @@ import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.look.Look
 import com.delusions.camera.preview.PreviewShaders
 import java.nio.ByteBuffer
+import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.system.measureNanoTime
 
 /**
- * Side-by-side benchmark using the actual production AGSL GREY shader and the Rust JNI GREY kernel.
- * The input is decoded once; both engines receive the same upright RGBA8 pixels.
+ * Controlled post-decode route benchmark.
+ *
+ * Every route starts from the same decoded ARGB_8888 Bitmap and returns an
+ * ARGB_8888 Bitmap. Rust CPU/GPU include their required RGBA conversion,
+ * transfer, processing and output Bitmap reconstruction.
  */
 class EngineBenchmarkActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -45,15 +50,15 @@ class EngineBenchmarkActivity : Activity() {
             }
         }
         run = Button(this).apply {
-            text = "RUN AGSL vs RUST CPU"
+            text = "RUN FAIR 3-ENGINE BENCHMARK"
             isEnabled = false
             setOnClickListener { runBenchmark() }
         }
         report = TextView(this).apply {
-            textSize = 14f
+            textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
             setPadding(20, 20, 20, 20)
-            text = "DELUSIONS ENGINE BENCHMARK\n\nCONTROLLED GREY TEST\n\nOne decoded source → identical RGBA8 input → production AGSL vs Rust JNI.\n\n10 warm-up rounds · 30 measured rounds.\n\nGPU compute route will be added after this baseline is validated."
+            text = "DELUSIONS ENGINE BENCHMARK v2\n\nOne decoded source Bitmap → three routes → three output Bitmaps.\n\nAGSL production renderer vs Rust JNI CPU vs Rust GLES 3.1 Compute.\n\n10 warm-ups · 30 measured rounds per route.\n\nAll route timings include the work required to return an output Bitmap. JPEG decode/encode is intentionally excluded."
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -62,9 +67,9 @@ class EngineBenchmarkActivity : Activity() {
             addView(report, params())
         }
         val scroll = ScrollView(this).apply { clipToPadding = false; addView(content) }
-        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(v.paddingLeft, bars.top, v.paddingRight, bars.bottom)
+            view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
             insets
         }
         setContentView(scroll)
@@ -81,7 +86,11 @@ class EngineBenchmarkActivity : Activity() {
         if (requestCode == REQUEST_PHOTO && resultCode == RESULT_OK) {
             selected = data?.data
             run.isEnabled = selected != null
-            report.text = if (selected != null) "PHOTO SELECTED\nReady for identical AGSL / Rust GREY benchmark." else "No photo selected."
+            report.text = if (selected != null) {
+                "PHOTO SELECTED\nReady for AGSL / Rust CPU / Rust GPU full-route comparison."
+            } else {
+                "No photo selected."
+            }
         }
     }
 
@@ -89,16 +98,23 @@ class EngineBenchmarkActivity : Activity() {
         val uri = selected ?: return
         choose.isEnabled = false
         run.isEnabled = false
-        report.text = "Preparing identical RGBA8 input and running benchmark..."
+        report.text = "Preparing source and warming all three engines...\nPlease keep the app in foreground."
         worker.execute {
             val result = runCatching { benchmark(uri) }
             runOnUiThread {
                 choose.isEnabled = true
                 run.isEnabled = selected != null
-                report.text = result.getOrElse { "BENCHMARK FAILED: ${it.javaClass.simpleName}: ${it.message}" }
+                report.text = result.getOrElse {
+                    "BENCHMARK FAILED: ${it.javaClass.simpleName}: ${it.message}"
+                }
             }
         }
     }
+
+    private data class RouteStats(
+        val fullNs: MutableList<Long> = mutableListOf(),
+        val kernelNs: MutableList<Long> = mutableListOf()
+    )
 
     private fun benchmark(uri: android.net.Uri): String {
         val source = contentResolver.openInputStream(uri).use { stream ->
@@ -107,106 +123,204 @@ class EngineBenchmarkActivity : Activity() {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             })
         } ?: error("Decode failed")
-        require(source.config == Bitmap.Config.ARGB_8888) { "Source must decode as RGBA-compatible ARGB_8888" }
+        require(source.config == Bitmap.Config.ARGB_8888) { "Source must be ARGB_8888" }
         val width = source.width
         val height = source.height
         val pixels = Math.multiplyExact(width, height)
         require(pixels <= MAX_PIXELS) { "Image exceeds benchmark safety limit of 16 MP" }
-        val argb = IntArray(pixels)
-        source.getPixels(argb, 0, width, 0, 0, width, height)
-        val rgba = ByteBuffer.allocateDirect(pixels * 4)
-        for (p in argb) {
-            rgba.put(Color.red(p).toByte())
-            rgba.put(Color.green(p).toByte())
-            rgba.put(Color.blue(p).toByte())
-            rgba.put(Color.alpha(p).toByte())
-        }
-        rgba.position(0)
+
         val shader = PreviewShaders.build(Look.GREY, false)
-        val agslTimes = ArrayList<Long>()
-        val rustTimes = ArrayList<Long>()
-        var agslResult: Bitmap? = null
-        var rustResult: ByteBuffer? = null
+        val agsl = RouteStats()
+        val cpu = RouteStats()
+        val gpu = RouteStats()
+        var lastAgsl: Bitmap? = null
+        var lastCpu: Bitmap? = null
+        var lastGpu: Bitmap? = null
+        var gpuInitNs = 0L
 
-        repeat(WARMUPS) {
-            GpuLookRenderer.render(source, shader).recycle()
-            val b = copyBuffer(rgba)
-            check(NativePhotoEngine.nativeApplyGrey(b, width, height, width * 4) == 0) { "Rust warm-up failed" }
-        }
-        repeat(ROUNDS) {
-            lateinit var rendered: Bitmap
-            val agslNs = measureNanoTime { rendered = GpuLookRenderer.render(source, shader) }
-            agslTimes += agslNs
-            agslResult?.recycle()
-            agslResult = rendered
+        val initNs = measureNanoTime {
+            GpuTextureSession(width, height).use { session ->
+                // Warm every route before collecting measurements.
+                repeat(WARMUPS) {
+                    GpuLookRenderer.render(source, shader).recycle()
+                    runCpuRoute(source).first.recycle()
+                    runGpuRoute(source, session).first.recycle()
+                }
 
-            val rustBuffer = copyBuffer(rgba)
-            val rustNs = measureNanoTime {
-                check(NativePhotoEngine.nativeApplyGrey(rustBuffer, width, height, width * 4) == 0) {
-                    "Rust GREY kernel failed"
+                repeat(ROUNDS) {
+                    lateinit var agslOutput: Bitmap
+                    val agslNs = measureNanoTime {
+                        agslOutput = GpuLookRenderer.render(source, shader)
+                    }
+                    agsl.fullNs += agslNs
+                    lastAgsl?.recycle()
+                    lastAgsl = agslOutput
+
+                    lateinit var cpuOutput: Bitmap
+                    var cpuKernel = 0L
+                    val cpuNs = measureNanoTime {
+                        val result = runCpuRoute(source)
+                        cpuOutput = result.first
+                        cpuKernel = result.second
+                    }
+                    cpu.fullNs += cpuNs
+                    cpu.kernelNs += cpuKernel
+                    lastCpu?.recycle()
+                    lastCpu = cpuOutput
+
+                    lateinit var gpuOutput: Bitmap
+                    var gpuKernel = 0L
+                    val gpuNs = measureNanoTime {
+                        val result = runGpuRoute(source, session)
+                        gpuOutput = result.first
+                        gpuKernel = result.second
+                    }
+                    gpu.fullNs += gpuNs
+                    gpu.kernelNs += gpuKernel
+                    lastGpu?.recycle()
+                    lastGpu = gpuOutput
                 }
             }
-            rustTimes += rustNs
-            rustResult = rustBuffer
         }
+        gpuInitNs = initNs
 
-        val out = IntArray(pixels)
-        agslResult!!.getPixels(out, 0, width, 0, 0, width, height)
-        val agslBytes = ByteBuffer.allocate(pixels * 4)
-        for (p in out) {
-            agslBytes.put(Color.red(p).toByte())
-            agslBytes.put(Color.green(p).toByte())
-            agslBytes.put(Color.blue(p).toByte())
-            agslBytes.put(Color.alpha(p).toByte())
+        val agslBitmap = requireNotNull(lastAgsl)
+        val cpuBitmap = requireNotNull(lastCpu)
+        val gpuBitmap = requireNotNull(lastGpu)
+        val cpuDiff = compare(agslBitmap, cpuBitmap)
+        val gpuDiff = compare(agslBitmap, gpuBitmap)
+
+        fun median(values: List<Long>) = values.sorted()[values.size / 2]
+        fun p95(values: List<Long>): Long {
+            val sorted = values.sorted()
+            return sorted[((sorted.size * 95 + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)]
         }
-        agslBytes.position(0)
-        val rust = rustResult!!
-        var maxDelta = 0
-        var totalDelta = 0L
-        var different = 0
+        fun ms(ns: Long) = String.format(Locale.US, "%.2f ms", ns / 1_000_000.0)
+        val agslMedian = median(agsl.fullNs)
+        val cpuMedian = median(cpu.fullNs)
+        val gpuMedian = median(gpu.fullNs)
+
+        val result = buildString {
+            appendLine("DELUSIONS ENGINE BENCHMARK v2")
+            appendLine("CONTROLLED GREY · SAME DECODED BITMAP")
+            appendLine("$width x $height · ${String.format(Locale.US, "%.3f", pixels / 1_000_000.0)} MP")
+            appendLine("Warm-ups: $WARMUPS · measured rounds: $ROUNDS")
+            appendLine("GPU context/session init: ${ms(gpuInitNs)} (reported separately)")
+            appendLine()
+            appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
+            appendLine("Production AGSL median: ${ms(agslMedian)}")
+            appendLine("Rust CPU median:        ${ms(cpuMedian)}")
+            appendLine("Rust GPU median:        ${ms(gpuMedian)}")
+            appendLine()
+            appendLine("AGSL / Rust CPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / cpuMedian)}x")
+            appendLine("AGSL / Rust GPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / gpuMedian)}x")
+            appendLine("Rust CPU / GPU:  ${String.format(Locale.US, "%.2f", cpuMedian.toDouble() / gpuMedian)}x")
+            appendLine()
+            appendLine("P95 FULL ROUTE")
+            appendLine("AGSL: ${ms(p95(agsl.fullNs))} | Rust CPU: ${ms(p95(cpu.fullNs))} | Rust GPU: ${ms(p95(gpu.fullNs))}")
+            appendLine()
+            appendLine("KERNEL / COMPUTE ONLY (inside full route)")
+            appendLine("Rust JNI CPU median: ${ms(median(cpu.kernelNs))}")
+            appendLine("Rust GPU compute median: ${ms(median(gpu.kernelNs))}")
+            appendLine()
+            appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL")
+            appendLine("Rust CPU: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different} / $pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
+            appendLine("Rust GPU: max delta ${gpuDiff.maxDelta} | pixels >1: ${gpuDiff.different} / $pixels | mean: ${String.format(Locale.US, "%.4f", gpuDiff.mean)}")
+            appendLine()
+            appendLine("FAIRNESS NOTES")
+            appendLine("All routes start from the same decoded ARGB_8888 Bitmap and return an ARGB_8888 Bitmap.")
+            appendLine("Rust routes include RGBA conversion, direct-buffer allocation, processing and output Bitmap reconstruction.")
+            appendLine("AGSL uses the production GREY shader and production HardwareRenderer/readback path.")
+            appendLine("JPEG decode/EXIF/encode are excluded from all routes. GPU context creation is shown separately; measured GPU rounds reuse the initialized context.")
+            appendLine("Run at a cool, idle device state. Repeat the entire test at least 3 times and compare medians.")
+        }
+        agslBitmap.recycle()
+        cpuBitmap.recycle()
+        gpuBitmap.recycle()
+        source.recycle()
+        return result
+    }
+
+    private fun runCpuRoute(source: Bitmap): Pair<Bitmap, Long> {
+        val width = source.width
+        val height = source.height
+        val rgba = bitmapToRgba(source)
+        val kernelNs = measureNanoTime {
+            check(NativePhotoEngine.nativeApplyGrey(rgba, width, height, width * 4) == 0) {
+                "Rust JNI GREY failed"
+            }
+        }
+        return rgbaToBitmap(rgba, width, height) to kernelNs
+    }
+
+    private fun runGpuRoute(source: Bitmap, session: GpuTextureSession): Pair<Bitmap, Long> {
+        val width = source.width
+        val height = source.height
+        val rgba = bitmapToRgba(source)
+        session.upload(rgba)
+        val kernelNs = measureNanoTime { session.applyGrey() }
+        val output = session.readback()
+        return rgbaToBitmap(output, width, height) to kernelNs
+    }
+
+    private fun bitmapToRgba(bitmap: Bitmap): ByteBuffer {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = Math.multiplyExact(width, height)
+        val argb = IntArray(pixels)
+        bitmap.getPixels(argb, 0, width, 0, 0, width, height)
+        return ByteBuffer.allocateDirect(Math.multiplyExact(pixels, 4)).apply {
+            for (pixel in argb) {
+                put(Color.red(pixel).toByte())
+                put(Color.green(pixel).toByte())
+                put(Color.blue(pixel).toByte())
+                put(Color.alpha(pixel).toByte())
+            }
+            position(0)
+        }
+    }
+
+    private fun rgbaToBitmap(buffer: ByteBuffer, width: Int, height: Int): Bitmap {
+        val pixels = Math.multiplyExact(width, height)
+        val argb = IntArray(pixels)
         for (i in 0 until pixels) {
-            val o = i * 4
+            val offset = i * 4
+            val r = buffer.get(offset).toInt() and 255
+            val g = buffer.get(offset + 1).toInt() and 255
+            val b = buffer.get(offset + 2).toInt() and 255
+            val a = buffer.get(offset + 3).toInt() and 255
+            argb[i] = Color.argb(a, r, g, b)
+        }
+        return Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
+    }
+
+    private data class PixelDiff(val maxDelta: Int, val different: Int, val mean: Double)
+
+    private fun compare(reference: Bitmap, candidate: Bitmap): PixelDiff {
+        require(reference.width == candidate.width && reference.height == candidate.height)
+        val width = reference.width
+        val height = reference.height
+        val count = width * height
+        val a = IntArray(count)
+        val b = IntArray(count)
+        reference.getPixels(a, 0, width, 0, 0, width, height)
+        candidate.getPixels(b, 0, width, 0, 0, width, height)
+        var maxDelta = 0
+        var different = 0
+        var sum = 0L
+        for (i in 0 until count) {
             val delta = maxOf(
-                kotlin.math.abs((agslBytes.get(o).toInt() and 255) - (rust.get(o).toInt() and 255)),
-                kotlin.math.abs((agslBytes.get(o + 1).toInt() and 255) - (rust.get(o + 1).toInt() and 255)),
-                kotlin.math.abs((agslBytes.get(o + 2).toInt() and 255) - (rust.get(o + 2).toInt() and 255)),
-                kotlin.math.abs((agslBytes.get(o + 3).toInt() and 255) - (rust.get(o + 3).toInt() and 255))
+                abs(Color.red(a[i]) - Color.red(b[i])),
+                abs(Color.green(a[i]) - Color.green(b[i])),
+                abs(Color.blue(a[i]) - Color.blue(b[i])),
+                abs(Color.alpha(a[i]) - Color.alpha(b[i]))
             )
             maxDelta = maxOf(maxDelta, delta)
-            totalDelta += delta
+            sum += delta
             if (delta > 1) different++
         }
-        val agslMs = median(agslTimes) / 1_000_000.0
-        val rustMs = median(rustTimes) / 1_000_000.0
-        val meanDelta = totalDelta.toDouble() / pixels
-        agslResult?.recycle()
-        source.recycle()
-        return buildString {
-            appendLine("DELUSIONS ENGINE BENCHMARK")
-            appendLine("CONTROLLED GREY · SAME SOURCE / SAME RGBA8")
-            appendLine("$width x $height · ${pixels / 1_000_000.0} MP · ${pixels * 4 / 1024} KiB")
-            appendLine("Warm-ups: $WARMUPS · measured rounds: $ROUNDS")
-            appendLine()
-            appendLine("PRODUCTION AGSL median: ${"%.2f".format(agslMs)} ms")
-            appendLine("RUST JNI CPU median:    ${"%.2f".format(rustMs)} ms")
-            appendLine("AGSL / Rust ratio:      ${"%.2f".format(agslMs / rustMs)}x")
-            appendLine()
-            appendLine("Max channel delta: $maxDelta")
-            appendLine("Pixels delta > 1: $different / $pixels")
-            appendLine("Mean max-channel delta: ${"%.4f".format(meanDelta)}")
-            appendLine()
-            appendLine("AGSL time includes production HardwareRenderer setup, GPU render and bitmap readback.")
-            appendLine("Rust time measures the native kernel only; buffer copy is excluded.")
-            appendLine("This is an engine-kernel comparison, not an end-to-end photo pipeline comparison.")
-        }
+        return PixelDiff(maxDelta, different, sum.toDouble() / count)
     }
-
-    private fun copyBuffer(source: ByteBuffer) = ByteBuffer.allocateDirect(source.capacity()).apply {
-        put(source.duplicate().apply { position(0) })
-        position(0)
-    }
-
-    private fun median(values: List<Long>) = values.sorted()[values.size / 2]
 
     override fun onDestroy() {
         worker.shutdownNow()
