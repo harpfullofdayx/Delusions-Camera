@@ -113,31 +113,32 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug --stacktrace
       - name: Prepare experimental APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v5.apk
+          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v6.apk
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DELUSIONS-Rust-GPU-Experiment-v5-APK
-          path: DELUSIONS_Rust_GPU_Experiment_v5.apk
+          name: DELUSIONS-Rust-GPU-Experiment-v6-APK
+          path: DELUSIONS_Rust_GPU_Experiment_v6.apk
           if-no-files-found: error
       - name: Publish experimental pre-release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rust-gpu-prototype-b67
+          tag_name: rust-gpu-prototype-b68
           target_commitish: ${{ github.sha }}
-          name: Rust GPU Prototype · build 67
+          name: Rust GPU Prototype · build 68
           prerelease: true
           draft: false
           generate_release_notes: false
-          files: DELUSIONS_Rust_GPU_Experiment_v5.apk
+          files: DELUSIONS_Rust_GPU_Experiment_v6.apk
           body: |
-            Experimental DELUSIONS Rust/GLES GPU benchmark build with RGBA parity diagnostics.
+            Experimental DELUSIONS Rust/GLES GPU benchmark build with repaired ImageReader acquisition and independent pixel-parity diagnostics.
 
             - Branch: Delusions-Rust-GPUTEXTURE-experiment
             - Commit: ${{ github.sha }}
             - Rust unit tests, Android native library build, and standalone Debug APK compilation are required to pass before publication.
-            - Includes per-channel RGBA parity statistics, bitmap metadata, sample pixels, and per-route difference maps.
-            - Device performance, image parity, memory, and thermal validation on physical hardware are still pending.
+            - Uses Rust CPU Direct Bitmap as the independent opaque parity reference; AGSL is validated separately.
+            - RGB and alpha difference maps are exported separately so alpha failures cannot hide RGB differences.
+            - AGSL and HardwareBuffer output health are reported explicitly; physical-device verification is still required.
 
             This is an experimental test build, not a production DELUSIONS release.
