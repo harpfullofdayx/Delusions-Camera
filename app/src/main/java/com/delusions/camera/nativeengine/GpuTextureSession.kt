@@ -60,7 +60,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             GLES31.GL_TEXTURE_2D, 0, 0, 0, width, height,
             GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, packed
         )
-        checkGl("upload packed RGBA8 → R32UI")
+        GLES31.glFinish() // Make upload timing include completion, not just command submission.\n        checkGl("upload packed RGBA8 → R32UI")
     }
 
     fun applyExposure(exposure: Float) {
@@ -96,7 +96,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                 GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
-        checkGl("GREY compute")
+        GLES31.glFinish() // Ensure compute timing measures completed GPU work.\n        checkGl("GREY compute")
     }
 
     fun readback(): ByteBuffer {
