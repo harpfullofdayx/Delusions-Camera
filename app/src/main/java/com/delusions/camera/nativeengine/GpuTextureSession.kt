@@ -48,6 +48,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         texture = createTexture()
         framebuffer = createFramebuffer()
         program = createProgram()
+        pixelPackBuffer = createPixelPackBuffer()
     }
 
     fun upload(rgba: ByteBuffer) {
@@ -122,22 +123,10 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         ensureOpen()
         require(output.isDirect && output.remaining() >= byteCount())
         current()
-        if (pixelPackBuffer == 0) {
-            val ids = IntArray(1)
-            GLES30.glGenBuffers(1, ids, 0)
-            pixelPackBuffer = ids[0]
-            check(pixelPackBuffer != 0) { "Could not allocate pixel-pack buffer" }
-        }
-
+        check(pixelPackBuffer != 0) { "Pixel-pack buffer is unavailable" }
         GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, pixelPackBuffer)
         var sync = 0L
         try {
-            GLES30.glBufferData(
-                GLES30.GL_PIXEL_PACK_BUFFER,
-                byteCount(),
-                null,
-                GLES30.GL_STREAM_READ
-            )
             GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
             GLES30.glReadPixels(
                 0, 0, width, height,
@@ -219,6 +208,22 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, ids[0])
         GLES31.glTexStorage2D(GLES31.GL_TEXTURE_2D, 1, GLES31.GL_R32UI, width, height)
         checkGl("R32UI texture allocation")
+        return ids[0]
+    }
+
+    private fun createPixelPackBuffer(): Int {
+        val ids = IntArray(1)
+        GLES30.glGenBuffers(1, ids, 0)
+        check(ids[0] != 0) { "Could not allocate pixel-pack buffer" }
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, ids[0])
+        GLES30.glBufferData(
+            GLES30.GL_PIXEL_PACK_BUFFER,
+            byteCount(),
+            null,
+            GLES30.GL_STREAM_READ
+        )
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_PACK_BUFFER, 0)
+        checkGl("pixel-pack buffer allocation")
         return ids[0]
     }
 
