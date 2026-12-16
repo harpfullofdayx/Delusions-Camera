@@ -100,7 +100,13 @@ class EngineBenchmarkActivity : Activity() {
         run.isEnabled = false
         report.text = "Preparing source and warming all three engines...\nPlease keep the app in foreground."
         worker.execute {
-            val result = runCatching { benchmark(uri) }
+            val result = runCatching {
+                benchmark(uri) { stage ->
+                    runOnUiThread {
+                        if (!isFinishing) report.text = stage
+                    }
+                }
+            }
             runOnUiThread {
                 choose.isEnabled = true
                 run.isEnabled = selected != null
@@ -116,7 +122,8 @@ class EngineBenchmarkActivity : Activity() {
         val kernelNs: MutableList<Long> = mutableListOf()
     )
 
-    private fun benchmark(uri: android.net.Uri): String {
+    private fun benchmark(uri: android.net.Uri, progress: (String) -> Unit): String {
+        progress("1/5 · Decoding source image…")
         val source = contentResolver.openInputStream(uri).use { stream ->
             requireNotNull(stream) { "Cannot open image" }
             BitmapFactory.decodeStream(stream, null, BitmapFactory.Options().apply {
@@ -129,6 +136,7 @@ class EngineBenchmarkActivity : Activity() {
         val pixels = Math.multiplyExact(width, height)
         require(pixels <= MAX_PIXELS) { "Image exceeds benchmark safety limit of 16 MP" }
 
+        progress("2/5 · Source ready: $width × $height. Preparing GPU session…")
         val shader = PreviewShaders.build(Look.GREY, false)
         val agsl = RouteStats()
         val cpu = RouteStats()
@@ -138,18 +146,23 @@ class EngineBenchmarkActivity : Activity() {
         var lastGpu: Bitmap? = null
         var gpuInitNs = 0L
 
+        progress("3/5 · Initializing Rust GPU context…")
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
         gpuInitNs = System.nanoTime() - sessionStart
         try {
             // Warm every route before collecting measurements.
-            repeat(WARMUPS) {
+            repeat(WARMUPS) { index ->
+                progress("4/5 · Warm-up ${index + 1}/$WARMUPS: production AGSL…")
                 GpuLookRenderer.render(source, shader).recycle()
+                progress("4/5 · Warm-up ${index + 1}/$WARMUPS: Rust CPU…")
                 runCpuRoute(source).first.recycle()
+                progress("4/5 · Warm-up ${index + 1}/$WARMUPS: Rust GPU…")
                 runGpuRoute(source, session).first.recycle()
             }
 
-            repeat(ROUNDS) {
+            repeat(ROUNDS) { round ->
+                progress("5/5 · Measurement ${round + 1}/$ROUNDS: production AGSL…")
                 lateinit var agslOutput: Bitmap
                 val agslNs = measureNanoTime {
                     agslOutput = GpuLookRenderer.render(source, shader)
@@ -158,6 +171,7 @@ class EngineBenchmarkActivity : Activity() {
                 lastAgsl?.recycle()
                 lastAgsl = agslOutput
 
+                progress("5/5 · Measurement ${round + 1}/$ROUNDS: Rust CPU…")
                 lateinit var cpuOutput: Bitmap
                 var cpuKernel = 0L
                 val cpuNs = measureNanoTime {
@@ -170,6 +184,7 @@ class EngineBenchmarkActivity : Activity() {
                 lastCpu?.recycle()
                 lastCpu = cpuOutput
 
+                progress("5/5 · Measurement ${round + 1}/$ROUNDS: Rust GPU…")
                 lateinit var gpuOutput: Bitmap
                 var gpuKernel = 0L
                 val gpuNs = measureNanoTime {
@@ -186,6 +201,7 @@ class EngineBenchmarkActivity : Activity() {
             session.close()
         }
 
+        progress("Comparing output pixels…")
         val agslBitmap = requireNotNull(lastAgsl)
         val cpuBitmap = requireNotNull(lastCpu)
         val gpuBitmap = requireNotNull(lastGpu)
@@ -332,7 +348,9 @@ class EngineBenchmarkActivity : Activity() {
     companion object {
         private const val REQUEST_PHOTO = 73
         private const val MAX_PIXELS = 16_000_000
-        private const val WARMUPS = 10
-        private const val ROUNDS = 30
+        // Short diagnostic run: enough to validate all three routes without
+        // making the first device test wait through dozens of renderer startups.
+        private const val WARMUPS = 2
+        private const val ROUNDS = 5
     }
 }
