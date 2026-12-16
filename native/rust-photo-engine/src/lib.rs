@@ -54,7 +54,6 @@ fn expose_rows(rows: &mut [u8], row_bytes: usize, stride: usize, exposure: f32) 
     }
 }
 
-
 pub fn apply_grey_rgba8_strided(
     pixels: &mut [u8],
     width: u32,
