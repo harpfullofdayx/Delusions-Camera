@@ -12,9 +12,9 @@ import java.nio.ByteOrder
 /**
  * Isolated GLES 3.1 compute prototype.
  *
- * Pixels are packed as one R32UI texel each. GLES guarantees r32ui image
- * load/store support, while rgba8 image load/store is optional on some drivers.
- * The public CPU/GPU comparison buffers remain ordinary RGBA8 byte streams.
+ * RGBA8 Bitmap bytes are already laid out as RGBA on Android's little-endian
+ * ARGB_8888 storage. Reinterpreting each four-byte pixel as R32UI removes the
+ * previous per-pixel CPU pack/unpack loops while preserving the shader layout.
  */
 internal class GpuTextureSession(private val width: Int, private val height: Int) : AutoCloseable {
     private var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
@@ -27,6 +27,9 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
 
     init {
         require(width > 0 && height > 0)
+        require(ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN) {
+            "R32UI raw RGBA path requires little-endian storage"
+        }
         createContext()
         val version = GLES31.glGetString(GLES31.GL_VERSION).orEmpty()
         check(version.contains("OpenGL ES 3.1") || version.contains("OpenGL ES 3.2")) {
@@ -41,26 +44,14 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         ensureOpen()
         require(rgba.isDirect && rgba.remaining() >= byteCount())
         current()
-
-        // Convert RGBA bytes to one native-endian uint per pixel:
-        // R occupies bits 0..7, G 8..15, B 16..23, A 24..31.
-        val src = rgba.duplicate().apply { position(0) }
-        val packed = ByteBuffer.allocateDirect(byteCount()).order(ByteOrder.nativeOrder())
-        repeat(width * height) {
-            val r = src.get().toInt() and 255
-            val g = src.get().toInt() and 255
-            val b = src.get().toInt() and 255
-            val a = src.get().toInt() and 255
-            packed.putInt(r or (g shl 8) or (b shl 16) or (a shl 24))
-        }
-        packed.position(0)
-
+        val src = rgba.duplicate().order(ByteOrder.nativeOrder()).apply { position(0) }
         GLES31.glBindTexture(GLES31.GL_TEXTURE_2D, texture)
         GLES31.glTexSubImage2D(
             GLES31.GL_TEXTURE_2D, 0, 0, 0, width, height,
-            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, packed
+            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, src
         )
-        GLES31.glFinish() // Make upload timing include completion, not just command submission.\n        checkGl("upload packed RGBA8 → R32UI")
+        GLES31.glFinish()
+        checkGl("upload raw RGBA8 → R32UI")
     }
 
     fun applyExposure(exposure: Float) {
@@ -70,16 +61,15 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         GLES31.glUseProgram(program)
         GLES31.glUniform1i(GLES31.glGetUniformLocation(program, "uMode"), 0)
         GLES31.glUniform1f(GLES31.glGetUniformLocation(program, "uExposure"), exposure)
-        GLES31.glBindImageTexture(
-            0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI
-        )
+        GLES31.glBindImageTexture(0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI)
         GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
         GLES31.glMemoryBarrier(
             GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
                 GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
-        checkGl("compute")
+        GLES31.glFinish()
+        checkGl("exposure compute")
     }
 
     fun applyGrey() {
@@ -87,41 +77,28 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         current()
         GLES31.glUseProgram(program)
         GLES31.glUniform1i(GLES31.glGetUniformLocation(program, "uMode"), 1)
-        GLES31.glBindImageTexture(
-            0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI
-        )
+        GLES31.glBindImageTexture(0, texture, 0, false, 0, GLES31.GL_READ_WRITE, GLES31.GL_R32UI)
         GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
         GLES31.glMemoryBarrier(
             GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
                 GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
                 GLES31.GL_FRAMEBUFFER_BARRIER_BIT
         )
-        GLES31.glFinish() // Ensure compute timing measures completed GPU work.\n        checkGl("GREY compute")
+        GLES31.glFinish()
+        checkGl("GREY compute")
     }
 
-    fun readback(): ByteBuffer {
+    fun readback(output: ByteBuffer) {
         ensureOpen()
+        require(output.isDirect && output.remaining() >= byteCount())
         current()
-        val packed = ByteBuffer.allocateDirect(byteCount()).order(ByteOrder.nativeOrder())
         GLES31.glBindFramebuffer(GLES31.GL_FRAMEBUFFER, framebuffer)
         GLES31.glReadPixels(
             0, 0, width, height,
-            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, packed
+            GLES31.GL_RED_INTEGER, GLES31.GL_UNSIGNED_INT, output
         )
         GLES31.glFinish()
         checkGl("R32UI readback")
-
-        val out = ByteBuffer.allocateDirect(byteCount())
-        packed.position(0)
-        repeat(width * height) {
-            val pixel = packed.int
-            out.put((pixel and 255).toByte())
-            out.put((pixel ushr 8 and 255).toByte())
-            out.put((pixel ushr 16 and 255).toByte())
-            out.put((pixel ushr 24 and 255).toByte())
-        }
-        out.position(0)
-        return out
     }
 
     private fun createContext() {
