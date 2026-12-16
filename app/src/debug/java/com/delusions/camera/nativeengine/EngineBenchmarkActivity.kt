@@ -480,8 +480,8 @@ class EngineBenchmarkActivity : Activity() {
             ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"])
             source.recycle()
         } finally {
-            if (!source.isRecycled) source.recycle()
             hardwareBufferSession?.close()
+            if (!source.isRecycled) source.recycle()
             session.close()
         }
 
@@ -520,6 +520,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("AGSL reusable session init: ${ms(agslSessionInitNs)} (separate)")
             appendLine("GLES context/init: ${ms(gpuInitNs)} (separate)")
             appendLine("Warm memory-pool allocation: ${ms(poolInitNs)} (separate)")
+            appendLine("HardwareBuffer route: $hardwareBufferStatus")
+            appendLine("HardwareBuffer session + probe: ${ms(hardwareBufferInitNs)} (separate)")
             appendLine()
             appendLine("COLD FULL ROUTE · PER-CALL BUFFERS/BITMAPS ALLOCATED")
             appendLine("AGSL: ${ms(agslMedian)} | Rust CPU Buffer: ${ms(cpuMedian)} | Rust Direct Bitmap: ${ms(directBitmapMedian)} | Rust GPU: ${ms(gpuMedian)}")
@@ -531,6 +533,9 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Rust CPU · Direct Bitmap: ${ms(median(warmDirectBitmap.fullNs))}")
             appendLine("Rust GLES GPU · client readback: ${ms(median(warmGpu.fullNs))}")
             appendLine("Rust GLES GPU · PBO + fence: ${ms(median(warmGpuPbo.fullNs))}")
+            if (hardwareBufferDiff != null) {
+                appendLine("Rust GLES GPU · HardwareBuffer: ${ms(median(warmHardwareBuffer.fullNs))}")
+            }
             appendLine("Warm P95 · AGSL: ${ms(p95(warmAgsl.fullNs))} | CPU Buffer: ${ms(p95(warmCpu.fullNs))} | Direct Bitmap: ${ms(p95(warmDirectBitmap.fullNs))} | GPU: ${ms(p95(warmGpu.fullNs))} | GPU PBO: ${ms(p95(warmGpuPbo.fullNs))}")
             appendLine()
             appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
@@ -539,11 +544,17 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("Rust CPU · Direct Bitmap: ${ms(directBitmapMedian)}")
             appendLine("Rust GLES GPU · client readback: ${ms(gpuMedian)}")
             appendLine("Rust GLES GPU · PBO + fence:     ${ms(median(gpuPbo.fullNs))}")
+            if (hardwareBufferDiff != null) {
+                appendLine("Rust GLES GPU · HardwareBuffer: ${ms(median(hardwareBuffer.fullNs))}")
+            }
             appendLine()
             appendLine("AGSL / Rust CPU Buffer: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / cpuMedian)}x")
             appendLine("AGSL / Rust Direct Bitmap: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / directBitmapMedian)}x")
             appendLine("AGSL / Rust GPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / gpuMedian)}x")
             appendLine("AGSL / Rust GPU PBO: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / median(gpuPbo.fullNs))}x")
+            if (hardwareBufferDiff != null) {
+                appendLine("AGSL / Rust HardwareBuffer: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / median(hardwareBuffer.fullNs))}x")
+            }
             appendLine()
             appendLine("RUST CPU BREAKDOWN · MEDIANS")
             appendLine("Bitmap → direct buffer: ${ms(median(cpu.copyInNs))}")
@@ -563,12 +574,18 @@ class EngineBenchmarkActivity : Activity() {
             appendLine()
             appendLine("P95 FULL ROUTE")
             appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU buffer: ${ms(p95(cpu.fullNs))} | CPU direct Bitmap: ${ms(p95(directBitmap.fullNs))} | GPU: ${ms(p95(gpu.fullNs))} | GPU PBO: ${ms(p95(gpuPbo.fullNs))}")
+            if (hardwareBufferDiff != null) {
+                appendLine("HardwareBuffer: ${ms(p95(hardwareBuffer.fullNs))}")
+            }
             appendLine()
             appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL")
             appendLine("Rust CPU buffer: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
             appendLine("Rust CPU direct Bitmap: max delta ${directBitmapDiff.maxDelta} | pixels >1: ${directBitmapDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", directBitmapDiff.mean)}")
             appendLine("Rust GPU: max delta ${gpuDiff.maxDelta} | pixels >1: ${gpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuDiff.mean)}")
             appendLine("Rust GPU PBO: max delta ${gpuPboDiff.maxDelta} | pixels >1: ${gpuPboDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuPboDiff.mean)}")
+            hardwareBufferDiff?.let {
+                appendLine("Rust GPU HardwareBuffer: max delta ${it.maxDelta} | pixels >1: ${it.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", it.mean)}")
+            }
             appendLine()
             appendLine("METHOD")
             appendLine("Rust CPU Buffer uses Bitmap.copyPixelsToBuffer/copyPixelsFromBuffer bulk copies.")
@@ -578,7 +595,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
             appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
             appendLine("PBO route includes fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
-            appendLine("Warm pass reuses the AGSL HardwareRenderer/ImageReader session and Rust direct buffers/output Bitmap.")
+            appendLine("HardwareBuffer route renders the source Bitmap into an ImageReader buffer, imports it through EGLImage, computes in place, then reads back to a Bitmap. Source render, EGLImage import, compute and readback are all included.")
+            appendLine("Warm pass reuses the AGSL HardwareRenderer/ImageReader session, HardwareBuffer source session, and Rust direct buffers/output Bitmap.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
         }
@@ -588,7 +606,7 @@ class EngineBenchmarkActivity : Activity() {
 
     private fun showOutputPreviews() {
         outputs.removeAllViews()
-        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU", "RUST GPU · PBO + FENCE")
+        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU", "RUST GPU · PBO + FENCE", "RUST GPU · HARDWAREBUFFER")
         lastOutputFiles.forEachIndexed { index, file ->
             val label = TextView(this).apply {
                 text = labels.getOrElse(index) { file.name }
