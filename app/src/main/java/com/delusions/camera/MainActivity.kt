@@ -2147,7 +2147,7 @@ private fun LooksScreen(
         }
 
         QuickLookDial(
-            looks = looks,
+            looks = Look.catalogLooks,
             selected = current,
             onSelect = onSelect
         )
