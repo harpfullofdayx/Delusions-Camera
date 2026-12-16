@@ -18,7 +18,7 @@ on:
       - "app/build.gradle.kts"
       - ".github/workflows/rust-experiment.yml"
 permissions:
-  contents: read
+  contents: write
 jobs:
   rust-tests:
     name: Rust unit tests
@@ -102,8 +102,18 @@ jobs:
           gradle-version: "8.9"
       - name: Assemble standalone debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: delusions-rust-gpu-prototype-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
+      - name: Publish prototype APK as GitHub pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/Delusions-Rust-GPUTEXTURE-experiment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          TAG="rust-gpu-prototype-b${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "$APK#DELUSIONS_Rust_GPU_Prototype_${GITHUB_RUN_NUMBER}.apk" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Rust GPU Prototype · build ${GITHUB_RUN_NUMBER}" \
+            --notes "Experimental DELUSIONS Rust/GLES GPU prototype. Branch: ${GITHUB_REF_NAME}. Commit: ${GITHUB_SHA}." \
+            --prerelease
