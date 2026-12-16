@@ -478,7 +478,6 @@ class EngineBenchmarkActivity : Activity() {
                 requireNotNull(files["RUST_GPU"]),
                 requireNotNull(files["RUST_GPU_PBO"])
             ) + listOfNotNull(files["RUST_GPU_HARDWAREBUFFER"])
-            source.recycle()
         } finally {
             hardwareBufferSession?.close()
             if (!source.isRecycled) source.recycle()
@@ -525,7 +524,7 @@ class EngineBenchmarkActivity : Activity() {
             appendLine()
             appendLine("COLD FULL ROUTE · PER-CALL BUFFERS/BITMAPS ALLOCATED")
             appendLine("AGSL: ${ms(agslMedian)} | Rust CPU Buffer: ${ms(cpuMedian)} | Rust Direct Bitmap: ${ms(directBitmapMedian)} | Rust GPU: ${ms(gpuMedian)}")
-            appendLine("Note: GLES context, shader, texture and framebuffer are shared/warm in both passes.")
+            appendLine("Note: GLES context, shader, texture, framebuffer and PBO storage are shared/warm in both passes; HardwareBuffer source session is reused if available.")
             appendLine()
             appendLine("WARM FULL ROUTE · REUSED RUST BUFFERS + OUTPUT BITMAPS")
             appendLine("AGSL · reusable HardwareRenderer session: ${ms(median(warmAgsl.fullNs))}")
@@ -571,6 +570,15 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU dispatch submit:     ${ms(median(gpu.kernelNs))}")
             appendLine("PBO + fence readback:    ${ms(median(gpuPbo.readbackNs))}")
             appendLine("Direct buffer → Bitmap: ${ms(median(gpu.copyOutNs))}")
+            if (hardwareBufferDiff != null) {
+                appendLine()
+                appendLine("RUST HARDWAREBUFFER BREAKDOWN · MEDIANS")
+                appendLine("Bitmap → ImageReader buffer: ${ms(median(hardwareBuffer.copyInNs))}")
+                appendLine("EGLImage import:            ${ms(median(hardwareBuffer.uploadNs))}")
+                appendLine("GPU compute:                ${ms(median(hardwareBuffer.kernelNs))}")
+                appendLine("HardwareBuffer readback:    ${ms(median(hardwareBuffer.readbackNs))}")
+                appendLine("Output buffer → Bitmap:     ${ms(median(hardwareBuffer.copyOutNs))}")
+            }
             appendLine()
             appendLine("P95 FULL ROUTE")
             appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU buffer: ${ms(p95(cpu.fullNs))} | CPU direct Bitmap: ${ms(p95(directBitmap.fullNs))} | GPU: ${ms(p95(gpu.fullNs))} | GPU PBO: ${ms(p95(gpuPbo.fullNs))}")
