@@ -198,11 +198,13 @@ class EngineBenchmarkActivity : Activity() {
         val gpuInput = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
         val gpuOutputBuffer = ByteBuffer.allocateDirect(byteCount).order(ByteOrder.nativeOrder())
         val gpuOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val gpuPboOutput = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
         override fun close() {
             cpuOutput.recycle()
             directBitmapOutput.recycle()
             gpuOutput.recycle()
+            gpuPboOutput.recycle()
         }
     }
 
@@ -229,6 +231,8 @@ class EngineBenchmarkActivity : Activity() {
         val cpu = RouteStats()
         val directBitmap = RouteStats()
         val gpu = RouteStats()
+        val gpuPbo = RouteStats()
+        val warmGpuPbo = RouteStats()
         val warmAgsl = RouteStats()
         val warmCpu = RouteStats()
         val warmDirectBitmap = RouteStats()
@@ -237,6 +241,7 @@ class EngineBenchmarkActivity : Activity() {
         var lastCpu: Bitmap? = null
         var lastDirectBitmap: Bitmap? = null
         var lastGpu: Bitmap? = null
+        var lastGpuPbo: Bitmap? = null
         var gpuInitNs = 0L
         val sessionStart = System.nanoTime()
         val session = GpuTextureSession(width, height)
@@ -291,6 +296,20 @@ class EngineBenchmarkActivity : Activity() {
                 gpu.copyOutNs += gpuResult.copyOutNs
                 lastGpu?.recycle()
                 lastGpu = gpuResult.bitmap
+
+                progress("4/5 · Round ${round + 1}/$ROUNDS: Rust GPU PBO…")
+                lateinit var gpuPboResult: GpuResult
+                val gpuPboNs = measureNanoTime {
+                    gpuPboResult = runGpuRoute(source, session, usePbo = true)
+                }
+                gpuPbo.fullNs += gpuPboNs
+                gpuPbo.copyInNs += gpuPboResult.copyInNs
+                gpuPbo.uploadNs += gpuPboResult.uploadNs
+                gpuPbo.readbackNs += gpuPboResult.readbackNs
+                gpuPbo.kernelNs += gpuPboResult.computeNs
+                gpuPbo.copyOutNs += gpuPboResult.copyOutNs
+                lastGpuPbo?.recycle()
+                lastGpuPbo = gpuPboResult.bitmap
             }
         } finally {
             session.close()
@@ -333,6 +352,18 @@ class EngineBenchmarkActivity : Activity() {
                 warmGpu.readbackNs += gpuResult.readbackNs
                 warmGpu.kernelNs += gpuResult.computeNs
                 warmGpu.copyOutNs += gpuResult.copyOutNs
+
+                progress("4/5 · Warm pass ${round + 1}/$ROUNDS: Rust GPU PBO…")
+                val pboResult: GpuResult
+                val pboNs = measureNanoTime {
+                    pboResult = runGpuRoute(source, session, memoryPool, usePbo = true)
+                }
+                warmGpuPbo.fullNs += pboNs
+                warmGpuPbo.copyInNs += pboResult.copyInNs
+                warmGpuPbo.uploadNs += pboResult.uploadNs
+                warmGpuPbo.readbackNs += pboResult.readbackNs
+                warmGpuPbo.kernelNs += pboResult.computeNs
+                warmGpuPbo.copyOutNs += pboResult.copyOutNs
             }
         } finally {
             memoryPool.close()
@@ -343,9 +374,11 @@ class EngineBenchmarkActivity : Activity() {
         val cpuBitmap = requireNotNull(lastCpu)
         val directBitmapOutput = requireNotNull(lastDirectBitmap)
         val gpuBitmap = requireNotNull(lastGpu)
+        val gpuPboBitmap = requireNotNull(lastGpuPbo)
         val cpuDiff = compare(agslBitmap, cpuBitmap)
         val directBitmapDiff = compare(agslBitmap, directBitmapOutput)
         val gpuDiff = compare(agslBitmap, gpuBitmap)
+        val gpuPboDiff = compare(agslBitmap, gpuPboBitmap)
 
         fun median(values: List<Long>): Long {
             val sorted = values.sorted()
@@ -383,18 +416,21 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("AGSL (renderer-managed allocations): ${ms(median(warmAgsl.fullNs))}")
             appendLine("Rust CPU · DirectBuffer: ${ms(median(warmCpu.fullNs))}")
             appendLine("Rust CPU · Direct Bitmap: ${ms(median(warmDirectBitmap.fullNs))}")
-            appendLine("Rust GLES GPU: ${ms(median(warmGpu.fullNs))}")
-            appendLine("Warm P95 · AGSL: ${ms(p95(warmAgsl.fullNs))} | CPU Buffer: ${ms(p95(warmCpu.fullNs))} | Direct Bitmap: ${ms(p95(warmDirectBitmap.fullNs))} | GPU: ${ms(p95(warmGpu.fullNs))}")
+            appendLine("Rust GLES GPU · client readback: ${ms(median(warmGpu.fullNs))}")
+            appendLine("Rust GLES GPU · PBO + fence: ${ms(median(warmGpuPbo.fullNs))}")
+            appendLine("Warm P95 · AGSL: ${ms(p95(warmAgsl.fullNs))} | CPU Buffer: ${ms(p95(warmCpu.fullNs))} | Direct Bitmap: ${ms(p95(warmDirectBitmap.fullNs))} | GPU: ${ms(p95(warmGpu.fullNs))} | GPU PBO: ${ms(p95(warmGpuPbo.fullNs))}")
             appendLine()
             appendLine("FULL ROUTE · INPUT BITMAP → OUTPUT BITMAP")
             appendLine("Production AGSL: ${ms(agslMedian)}")
             appendLine("Rust CPU · DirectBuffer: ${ms(cpuMedian)}")
             appendLine("Rust CPU · Direct Bitmap: ${ms(directBitmapMedian)}")
-            appendLine("Rust GLES GPU:           ${ms(gpuMedian)}")
+            appendLine("Rust GLES GPU · client readback: ${ms(gpuMedian)}")
+            appendLine("Rust GLES GPU · PBO + fence:     ${ms(median(gpuPbo.fullNs))}")
             appendLine()
             appendLine("AGSL / Rust CPU Buffer: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / cpuMedian)}x")
             appendLine("AGSL / Rust Direct Bitmap: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / directBitmapMedian)}x")
             appendLine("AGSL / Rust GPU: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / gpuMedian)}x")
+            appendLine("AGSL / Rust GPU PBO: ${String.format(Locale.US, "%.2f", agslMedian.toDouble() / median(gpuPbo.fullNs))}x")
             appendLine()
             appendLine("RUST CPU BREAKDOWN · MEDIANS")
             appendLine("Bitmap → direct buffer: ${ms(median(cpu.copyInNs))}")
@@ -409,15 +445,17 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU upload:             ${ms(median(gpu.uploadNs))}")
             appendLine("GPU readback:            ${ms(median(gpu.readbackNs))}")
             appendLine("GPU dispatch submit:     ${ms(median(gpu.kernelNs))}")
+            appendLine("PBO + fence readback:    ${ms(median(gpuPbo.readbackNs))}")
             appendLine("Direct buffer → Bitmap: ${ms(median(gpu.copyOutNs))}")
             appendLine()
             appendLine("P95 FULL ROUTE")
-            appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU buffer: ${ms(p95(cpu.fullNs))} | CPU direct Bitmap: ${ms(p95(directBitmap.fullNs))} | GPU: ${ms(p95(gpu.fullNs))}")
+            appendLine("AGSL: ${ms(p95(agsl.fullNs))} | CPU buffer: ${ms(p95(cpu.fullNs))} | CPU direct Bitmap: ${ms(p95(directBitmap.fullNs))} | GPU: ${ms(p95(gpu.fullNs))} | GPU PBO: ${ms(p95(gpuPbo.fullNs))}")
             appendLine()
             appendLine("PIXEL PARITY AGAINST PRODUCTION AGSL")
             appendLine("Rust CPU buffer: max delta ${cpuDiff.maxDelta} | pixels >1: ${cpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", cpuDiff.mean)}")
             appendLine("Rust CPU direct Bitmap: max delta ${directBitmapDiff.maxDelta} | pixels >1: ${directBitmapDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", directBitmapDiff.mean)}")
             appendLine("Rust GPU: max delta ${gpuDiff.maxDelta} | pixels >1: ${gpuDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuDiff.mean)}")
+            appendLine("Rust GPU PBO: max delta ${gpuPboDiff.maxDelta} | pixels >1: ${gpuPboDiff.different}/$pixels | mean: ${String.format(Locale.US, "%.4f", gpuPboDiff.mean)}")
             appendLine()
             appendLine("METHOD")
             appendLine("Rust CPU Buffer uses Bitmap.copyPixelsToBuffer/copyPixelsFromBuffer bulk copies.")
@@ -425,7 +463,8 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("No Kotlin getPixels/setPixels or per-pixel channel conversion in timed Rust routes.")
             appendLine("CPU kernel timing excludes bitmap copies; full route includes both copies and output Bitmap creation.")
             appendLine("GPU full route includes upload, compute, synchronous client-memory readback and output Bitmap reconstruction.")
-            appendLine("GPU dispatch timing is CPU submission time; completion is included in synchronous readback timing.")
+            appendLine("GPU dispatch timing is CPU submission time; completion is included in readback timing.")
+            appendLine("PBO route includes PBO allocation, fence wait, map and copy into the output buffer; it is a latency experiment, not overlapped batch throughput.")
             appendLine("Warm pass reuses Rust direct buffers and output Bitmaps; AGSL retains its renderer-managed allocation path.")
             appendLine("PNG encoding and saving are excluded from all route timings.")
             appendLine("JPEG decode/EXIF excluded equally. Repeat on a cool device and compare medians.")
@@ -435,7 +474,8 @@ class EngineBenchmarkActivity : Activity() {
             "AGSL" to agslBitmap,
             "RUST_CPU_BUFFER" to cpuBitmap,
             "RUST_CPU_DIRECT_BITMAP" to directBitmapOutput,
-            "RUST_GPU" to gpuBitmap
+            "RUST_GPU" to gpuBitmap,
+            "RUST_GPU_PBO" to gpuPboBitmap
         ).map { (label, bitmap) ->
             val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
             file.outputStream().buffered().use { stream ->
@@ -449,6 +489,7 @@ class EngineBenchmarkActivity : Activity() {
         cpuBitmap.recycle()
         directBitmapOutput.recycle()
         gpuBitmap.recycle()
+        gpuPboBitmap.recycle()
         source.recycle()
         return result + "\n\nOUTPUTS\nPNG · Full resolution · encoding excluded from timings\n" +
             lastOutputFiles.joinToString("\n") { it.name }
@@ -456,7 +497,7 @@ class EngineBenchmarkActivity : Activity() {
 
     private fun showOutputPreviews() {
         outputs.removeAllViews()
-        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU")
+        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU", "RUST GPU · PBO + FENCE")
         lastOutputFiles.forEachIndexed { index, file ->
             val label = TextView(this).apply {
                 text = labels.getOrElse(index) { file.name }
@@ -588,7 +629,8 @@ class EngineBenchmarkActivity : Activity() {
     private fun runGpuRoute(
         source: Bitmap,
         session: GpuTextureSession,
-        pool: BenchmarkMemoryPool? = null
+        pool: BenchmarkMemoryPool? = null,
+        usePbo: Boolean = false
     ): GpuResult {
         val width = source.width
         val height = source.height
@@ -604,10 +646,16 @@ class EngineBenchmarkActivity : Activity() {
             ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val readbackNs = measureNanoTime {
             outputBuffer.clear()
-            session.readback(outputBuffer)
+            if (usePbo) session.readbackPbo(outputBuffer) else session.readback(outputBuffer)
         }
         outputBuffer.position(0)
-        val output = pool?.gpuOutput ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val output = if (pool == null) {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        } else if (usePbo) {
+            pool.gpuPboOutput
+        } else {
+            pool.gpuOutput
+        }
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(outputBuffer) }
         return GpuResult(output, copyInNs, uploadNs, computeNs, readbackNs, copyOutNs)
     }
