@@ -258,6 +258,7 @@ fn process(
 
 // Android NDK Bitmap access. This path keeps pixels in Bitmap-owned memory and
 // avoids allocating/copying through a Java DirectByteBuffer.
+#[cfg(target_os = "android")]
 #[repr(C)]
 struct AndroidBitmapInfo {
     width: u32,
@@ -267,10 +268,14 @@ struct AndroidBitmapInfo {
     flags: u32,
 }
 
+#[cfg(target_os = "android")]
 const ANDROID_BITMAP_RESULT_SUCCESS: i32 = 0;
+#[cfg(target_os = "android")]
 const ANDROID_BITMAP_FORMAT_RGBA_8888: u32 = 1;
 
+#[cfg(target_os = "android")]
 #[link(name = "jnigraphics")]
+
 unsafe extern "C" {
     fn AndroidBitmap_getInfo(
         env: *mut jni::sys::JNIEnv,
@@ -288,6 +293,7 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+#[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_com_delusions_camera_nativeengine_NativePhotoEngine_nativeApplyGreyBitmap(
     env: JNIEnv,
