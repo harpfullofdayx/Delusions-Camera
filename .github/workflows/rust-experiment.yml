@@ -19,6 +19,10 @@ on:
       - ".github/workflows/rust-experiment.yml"
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   rust-tests:
     name: Rust unit tests
