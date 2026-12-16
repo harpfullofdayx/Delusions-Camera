@@ -4,13 +4,17 @@ import android.app.Activity
 import android.content.Intent
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -19,6 +23,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.look.Look
 import com.delusions.camera.preview.PreviewShaders
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Locale
@@ -39,7 +44,10 @@ class EngineBenchmarkActivity : Activity() {
     private lateinit var choose: Button
     private lateinit var run: Button
     private lateinit var copy: Button
+    private lateinit var saveAll: Button
     private lateinit var report: TextView
+    private lateinit var outputs: LinearLayout
+    private var lastOutputFiles: List<File> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,6 +77,15 @@ class EngineBenchmarkActivity : Activity() {
                 postDelayed({ text = "COPY REPORT" }, 1400)
             }
         }
+        saveAll = Button(this).apply {
+            text = "SAVE ALL PNG"
+            isEnabled = false
+            setOnClickListener { saveOutputFiles(lastOutputFiles) }
+        }
+        outputs = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(16, 8, 16, 24)
+        }
         report = TextView(this).apply {
             textSize = 13f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -80,7 +97,9 @@ class EngineBenchmarkActivity : Activity() {
             addView(choose, params())
             addView(run, params())
             addView(copy, params())
+            addView(saveAll, params())
             addView(report, params())
+            addView(outputs, params())
         }
         val scroll = ScrollView(this).apply { clipToPadding = false; addView(content) }
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
@@ -128,6 +147,8 @@ class EngineBenchmarkActivity : Activity() {
                     "BENCHMARK FAILED: ${it.javaClass.simpleName}: ${it.message}"
                 }
                 copy.isEnabled = result.isSuccess
+                saveAll.isEnabled = result.isSuccess && lastOutputFiles.isNotEmpty()
+                if (result.isSuccess) showOutputPreviews()
             }
         }
     }
@@ -326,12 +347,121 @@ class EngineBenchmarkActivity : Activity() {
             appendLine("GPU dispatch timing is CPU submission time; completion is included in synchronous readback timing.")
             appendLine("JPEG decode/EXIF/encode excluded equally. Run 3 times on a cool device and compare medians.")
         }
+        val outputStamp = System.currentTimeMillis()
+        lastOutputFiles = listOf(
+            "AGSL" to agslBitmap,
+            "RUST_CPU_BUFFER" to cpuBitmap,
+            "RUST_CPU_DIRECT_BITMAP" to directBitmapOutput,
+            "RUST_GPU" to gpuBitmap
+        ).map { (label, bitmap) ->
+            val file = File(cacheDir, "DELUSIONS_BENCH_${outputStamp}_${label}.png")
+            file.outputStream().buffered().use { stream ->
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    "PNG export failed for $label"
+                }
+            }
+            file
+        }
         agslBitmap.recycle()
         cpuBitmap.recycle()
         directBitmapOutput.recycle()
         gpuBitmap.recycle()
         source.recycle()
-        return result
+        return result + "\n\nOUTPUTS\nPNG · Full resolution · encoding excluded from timings\n" +
+            lastOutputFiles.joinToString("\n") { it.name }
+    }
+
+    private fun showOutputPreviews() {
+        outputs.removeAllViews()
+        val labels = listOf("AGSL", "RUST CPU · BUFFER", "RUST CPU · DIRECT BITMAP", "RUST GPU")
+        lastOutputFiles.forEachIndexed { index, file ->
+            val label = TextView(this).apply {
+                text = labels.getOrElse(index) { file.name }
+                textSize = 14f
+                setPadding(8, 12, 8, 4)
+            }
+            val image = ImageView(this).apply {
+                adjustViewBounds = true
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, bounds)
+                var sample = 1
+                while (bounds.outWidth / sample > 900 || bounds.outHeight / sample > 900) sample *= 2
+                val preview = BitmapFactory.decodeFile(
+                    file.absolutePath,
+                    BitmapFactory.Options().apply { inSampleSize = sample }
+                )
+                setImageBitmap(preview)
+                maxHeight = 520
+            }
+            val saveOne = Button(this).apply {
+                text = "SAVE ${labels.getOrElse(index) { file.name }}"
+                setOnClickListener { saveOutputFiles(listOf(file)) }
+            }
+            outputs.addView(label, params())
+            outputs.addView(image, params())
+            outputs.addView(saveOne, params())
+        }
+    }
+
+    private fun saveOutputFiles(files: List<File>) {
+        if (files.isEmpty()) return
+        saveAll.isEnabled = false
+        report.append("\n\nSAVING ${files.size} PNG FILE(S)…")
+        worker.execute {
+            val result = runCatching {
+                files.map { file ->
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DISPLAY_NAME, file.name)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                            put(
+                                MediaStore.Images.Media.RELATIVE_PATH,
+                                Environment.DIRECTORY_PICTURES + "/DELUSIONS Benchmark"
+                            )
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                        val uri = contentResolver.insert(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            values
+                        ) ?: error("MediaStore insert failed for ${file.name}")
+                        try {
+                            contentResolver.openOutputStream(uri, "w").use { output ->
+                                requireNotNull(output) { "Cannot open output for ${file.name}" }
+                                file.inputStream().buffered().use { input -> input.copyTo(output) }
+                            }
+                            contentResolver.update(
+                                uri,
+                                ContentValues().apply {
+                                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                                },
+                                null,
+                                null
+                            )
+                            file.name
+                        } catch (error: Throwable) {
+                            contentResolver.delete(uri, null, null)
+                            throw error
+                        }
+                    } else {
+                        val directory = File(
+                            getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+                            "DELUSIONS Benchmark"
+                        ).apply { mkdirs() }
+                        file.copyTo(File(directory, file.name), overwrite = true).name
+                    }
+                }
+            }
+            runOnUiThread {
+                saveAll.isEnabled = lastOutputFiles.isNotEmpty()
+                report.append(
+                    result.fold(
+                        onSuccess = { "\nSAVED TO Pictures/DELUSIONS Benchmark:\n" + it.joinToString("\n") },
+                        onFailure = { "\nSAVE FAILED: ${it.javaClass.simpleName}: ${it.message}" }
+                    )
+                )
+            }
+        }
     }
 
     private fun runCpuRoute(source: Bitmap): CpuResult {
