@@ -113,30 +113,31 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug --stacktrace
       - name: Prepare experimental APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v4.apk
+          cp app/build/outputs/apk/debug/app-debug.apk DELUSIONS_Rust_GPU_Experiment_v5.apk
       - name: Upload APK workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DELUSIONS-Rust-GPU-Experiment-APK
+          name: DELUSIONS-Rust-GPU-Experiment-v5-APK
           path: DELUSIONS_Rust_GPU_Experiment_v4.apk
           if-no-files-found: error
       - name: Publish experimental pre-release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: rust-gpu-prototype-b66
+          tag_name: rust-gpu-prototype-b67
           target_commitish: ${{ github.sha }}
-          name: Rust GPU Prototype · build 66
+          name: Rust GPU Prototype · build 67
           prerelease: true
           draft: false
           generate_release_notes: false
           files: DELUSIONS_Rust_GPU_Experiment_v4.apk
           body: |
-            Experimental DELUSIONS Rust/GLES GPU benchmark build.
+            Experimental DELUSIONS Rust/GLES GPU benchmark build with RGBA parity diagnostics.
 
             - Branch: Delusions-Rust-GPUTEXTURE-experiment
             - Commit: ${{ github.sha }}
             - Rust unit tests, Android native library build, and standalone Debug APK compilation are required to pass before publication.
+            - Includes per-channel RGBA parity statistics, bitmap metadata, sample pixels, and per-route difference maps.
             - Device performance, image parity, memory, and thermal validation on physical hardware are still pending.
 
             This is an experimental test build, not a production DELUSIONS release.
