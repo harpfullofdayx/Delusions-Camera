@@ -12,7 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -20,6 +19,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,11 +38,12 @@ fun OpticalSlider(
     modifier: Modifier = Modifier
 ) {
     val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
 
     fun valueAt(x: Float, width: Float): Float {
-        val inset = 8.dp.value * 1.0f
+        val inset = horizontalInsetPx
         val usable = (width - inset * 2f).coerceAtLeast(1f)
         val position = ((x - inset) / usable).coerceIn(0f, 1f)
         return valueRange.start + span * position
