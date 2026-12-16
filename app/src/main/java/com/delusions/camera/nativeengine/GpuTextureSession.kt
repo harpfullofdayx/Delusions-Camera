@@ -24,6 +24,12 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     private var framebuffer = 0
     private var program = 0
     private var closed = false
+    var glesVersion: String = ""
+        private set
+    var glesRenderer: String = ""
+        private set
+    var glesVendor: String = ""
+        private set
 
     init {
         require(width > 0 && height > 0)
@@ -31,9 +37,11 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             "R32UI raw RGBA path requires little-endian storage"
         }
         createContext()
-        val version = GLES31.glGetString(GLES31.GL_VERSION).orEmpty()
-        check(version.contains("OpenGL ES 3.1") || version.contains("OpenGL ES 3.2")) {
-            "GLES 3.1 required, got $version"
+        glesVersion = GLES31.glGetString(GLES31.GL_VERSION).orEmpty()
+        glesRenderer = GLES31.glGetString(GLES31.GL_RENDERER).orEmpty()
+        glesVendor = GLES31.glGetString(GLES31.GL_VENDOR).orEmpty()
+        check(glesVersion.contains("OpenGL ES 3.1") || glesVersion.contains("OpenGL ES 3.2")) {
+            "GLES 3.1 required, got $glesVersion"
         }
         texture = createTexture()
         framebuffer = createFramebuffer()
