@@ -53,6 +53,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         supportsHardwareBuffer =
             eglExtensions.contains("EGL_ANDROID_image_native_buffer") &&
                 eglExtensions.contains("EGL_ANDROID_get_native_client_buffer") &&
+                eglExtensions.contains("EGL_KHR_image_base") &&
                 glExtensions.contains("GL_OES_EGL_image")
         check(glesVersion.contains("OpenGL ES 3.1") || glesVersion.contains("OpenGL ES 3.2")) {
             "GLES 3.1 required, got $glesVersion"
