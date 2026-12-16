@@ -556,6 +556,7 @@ class EngineBenchmarkActivity : Activity() {
         val bytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
         val input = pool?.cpuInput ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val copyInNs = measureNanoTime {
+            input.clear()
             source.copyPixelsToBuffer(input)
             input.position(0)
         }
@@ -601,7 +602,10 @@ class EngineBenchmarkActivity : Activity() {
         val computeNs = measureNanoTime { session.applyGrey() }
         val outputBuffer = pool?.gpuOutputBuffer
             ?: ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
-        val readbackNs = measureNanoTime { session.readback(outputBuffer) }
+        val readbackNs = measureNanoTime {
+            outputBuffer.clear()
+            session.readback(outputBuffer)
+        }
         outputBuffer.position(0)
         val output = pool?.gpuOutput ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val copyOutNs = measureNanoTime { output.copyPixelsFromBuffer(outputBuffer) }
