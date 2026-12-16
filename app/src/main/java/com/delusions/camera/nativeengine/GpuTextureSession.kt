@@ -24,8 +24,10 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
     private var context: EGLContext = EGL14.EGL_NO_CONTEXT
     private var surface: EGLSurface = EGL14.EGL_NO_SURFACE
     private var texture = 0
+    private var dissolveTexture = 0
     private var framebuffer = 0
     private var program = 0
+    private var dissolveProgram = 0
     private var pixelPackBuffer = 0
     private var hardwareTexture = 0
     private var hardwareOutputTexture = 0
@@ -60,8 +62,10 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
             "GLES 3.1 required, got $glesVersion"
         }
         texture = createTexture()
+        dissolveTexture = createTexture()
         framebuffer = createFramebuffer()
         program = createProgram()
+        dissolveProgram = createDissolveProgram()
         pixelPackBuffer = createPixelPackBuffer()
     }
 
@@ -112,6 +116,35 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         )
         // Keep the memory barrier; defer completion waits to the consuming operation.
         checkGl("GREY compute")
+    }
+
+
+    /** DISSOLVE: neighborhood-aware, multi-scale procedural breakup. Uses ping-pong images to avoid read/write races. */
+    fun applyDissolve() {
+        ensureOpen()
+        current()
+        GLES31.glUseProgram(dissolveProgram)
+        GLES31.glUniform2i(GLES31.glGetUniformLocation(dissolveProgram, "uSize"), width, height)
+        GLES31.glUniform1i(
+            GLES31.glGetUniformLocation(dissolveProgram, "uRadius"),
+            (minOf(width, height) / 220).coerceAtLeast(2)
+        )
+        GLES31.glUniform1f(
+            GLES31.glGetUniformLocation(dissolveProgram, "uCell"),
+            (minOf(width, height).toFloat() / 42f).coerceAtLeast(5f)
+        )
+        GLES31.glBindImageTexture(0, texture, 0, false, 0, GLES31.GL_READ_ONLY, GLES31.GL_R32UI)
+        GLES31.glBindImageTexture(1, dissolveTexture, 0, false, 0, GLES31.GL_WRITE_ONLY, GLES31.GL_R32UI)
+        GLES31.glDispatchCompute((width + 15) / 16, (height + 15) / 16, 1)
+        GLES31.glMemoryBarrier(
+            GLES31.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT or
+                GLES31.GL_TEXTURE_FETCH_BARRIER_BIT or
+                GLES31.GL_FRAMEBUFFER_BARRIER_BIT
+        )
+        checkGl("DISSOLVE compute")
+        val previous = texture
+        texture = dissolveTexture
+        dissolveTexture = previous
     }
 
     fun readback(output: ByteBuffer) {
@@ -393,6 +426,85 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         return ids[0]
     }
 
+
+    private fun createDissolveProgram(): Int {
+        val source = """#version 310 es
+            layout(local_size_x=16, local_size_y=16) in;
+            layout(r32ui, binding=0) readonly uniform highp uimage2D uInput;
+            layout(r32ui, binding=1) writeonly uniform highp uimage2D uOutput;
+            uniform highp ivec2 uSize;
+            uniform highp int uRadius;
+            uniform highp float uCell;
+            const vec3 LUMA = vec3(0.2126,0.7152,0.0722);
+            const vec3 DISTANCE_WEIGHTS = vec3(0.30,0.59,0.11);
+            float hash21(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453)*2.0-1.0; }
+            float noise21(vec2 p) {
+                vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+                float a=hash21(i); float b=hash21(i+vec2(1.0,0.0));
+                float c=hash21(i+vec2(0.0,1.0)); float d=hash21(i+vec2(1.0,1.0));
+                return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+            }
+            vec3 unpackRgb(uint packed) {
+                return vec3(float(packed&255u),float((packed>>8u)&255u),float((packed>>16u)&255u))/255.0;
+            }
+            void main() {
+                ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+                if(p.x>=uSize.x || p.y>=uSize.y) return;
+                uint centerPacked=imageLoad(uInput,p).r;
+                vec3 c=unpackRgb(centerPacked);
+                float l=floor(dot(c,LUMA)*255.0+0.5)/255.0;
+                ivec2 r=ivec2(uRadius);
+                ivec2 offsets[8]=ivec2[8](
+                    ivec2(-r.x,0),ivec2(r.x,0),ivec2(0,-r.y),ivec2(0,r.y),
+                    ivec2(-r.x,-r.y),ivec2(r.x,-r.y),ivec2(-r.x,r.y),ivec2(r.x,r.y)
+                );
+                vec3 q[8]; vec3 meanColor=vec3(0.0);
+                for(int i=0;i<8;i++) {
+                    ivec2 at=clamp(p+offsets[i],ivec2(0),uSize-ivec2(1));
+                    q[i]=unpackRgb(imageLoad(uInput,at).r);
+                    meanColor+=q[i]*0.125;
+                }
+                vec3 target=q[0]; float best=1e6;
+                for(int i=0;i<8;i++) {
+                    vec3 delta=c-q[i];
+                    float dist=dot(delta*delta,DISTANCE_WEIGHTS);
+                    if(dist<best) { best=dist; target=q[i]; }
+                }
+                vec3 outlierDelta=c-meanColor;
+                float outlier=sqrt(max(dot(outlierDelta*outlierDelta,DISTANCE_WEIGHTS),0.0));
+                vec2 coord=(vec2(p)+vec2(0.5))/uCell;
+                float organic=noise21(coord*0.72)*0.52
+                    +noise21(coord*1.65+vec2(19.7,-8.3))*0.31
+                    +noise21(coord*3.4+vec2(-4.1,13.2))*0.17;
+                float patch=smoothstep(-0.18,0.30,organic+outlier*1.25-0.10);
+                float chromatic=smoothstep(0.055,0.28,outlier);
+                float amount=clamp(patch*chromatic*0.82,0.0,0.78);
+                float targetL=dot(target,LUMA);
+                float sourceL=dot(c,LUMA);
+                float meanL=dot(meanColor,LUMA);
+                float correction=(sourceL-targetL)*0.42+(l-meanL)*0.22;
+                vec3 dissolved=clamp(target+vec3(correction),0.0,1.0);
+                vec3 result=mix(c,dissolved,amount);
+                uvec3 rgb=uvec3(round(clamp(result,0.0,1.0)*255.0));
+                uint alpha=(centerPacked>>24u)&255u;
+                uint packed=rgb.r|(rgb.g<<8u)|(rgb.b<<16u)|(alpha<<24u);
+                imageStore(uOutput,p,uvec4(packed,0u,0u,0u));
+            }"""
+        val shader = GLES31.glCreateShader(GLES31.GL_COMPUTE_SHADER)
+        GLES31.glShaderSource(shader, source)
+        GLES31.glCompileShader(shader)
+        val ok = IntArray(1)
+        GLES31.glGetShaderiv(shader, GLES31.GL_COMPILE_STATUS, ok, 0)
+        check(ok[0] == GLES31.GL_TRUE) { "DISSOLVE shader compile: " + GLES31.glGetShaderInfoLog(shader) }
+        val linked = GLES31.glCreateProgram()
+        GLES31.glAttachShader(linked, shader)
+        GLES31.glLinkProgram(linked)
+        GLES31.glGetProgramiv(linked, GLES31.GL_LINK_STATUS, ok, 0)
+        GLES31.glDeleteShader(shader)
+        check(ok[0] == GLES31.GL_TRUE) { "DISSOLVE program link: " + GLES31.glGetProgramInfoLog(linked) }
+        return linked
+    }
+
     private fun createProgram(): Int {
         val source = """#version 310 es
             layout(local_size_x=16, local_size_y=16) in;
@@ -462,12 +574,14 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
         if (display != EGL14.EGL_NO_DISPLAY && context != EGL14.EGL_NO_CONTEXT) {
             EGL14.eglMakeCurrent(display, surface, surface, context)
             if (program != 0) GLES31.glDeleteProgram(program)
+            if (dissolveProgram != 0) GLES31.glDeleteProgram(dissolveProgram)
             if (hardwareProgram != 0) GLES31.glDeleteProgram(hardwareProgram)
             if (hardwareTexture != 0) GLES31.glDeleteTextures(1, intArrayOf(hardwareTexture), 0)
             if (hardwareOutputTexture != 0) GLES31.glDeleteTextures(1, intArrayOf(hardwareOutputTexture), 0)
             if (pixelPackBuffer != 0) GLES30.glDeleteBuffers(1, intArrayOf(pixelPackBuffer), 0)
             if (framebuffer != 0) GLES31.glDeleteFramebuffers(1, intArrayOf(framebuffer), 0)
             if (texture != 0) GLES31.glDeleteTextures(1, intArrayOf(texture), 0)
+            if (dissolveTexture != 0) GLES31.glDeleteTextures(1, intArrayOf(dissolveTexture), 0)
             EGL14.eglMakeCurrent(
                 display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT
             )
