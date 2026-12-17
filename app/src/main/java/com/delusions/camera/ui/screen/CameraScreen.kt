@@ -495,27 +495,64 @@ fun CameraScreen(
                     provider.bindToLifecycle(lifecycleOwner, selector, requestedUseCases)
                 } catch (requestedError: Exception) {
                     if (selectedResolution == "MAX" && availableResolutionSizes.isEmpty()) throw requestedError
-                    // Keep camera usable, but report when CameraX cannot bind the exact requested size.
+                    // If the high-resolution Preview stream combination is unsupported,
+                    // retry with an automatic Preview while preserving the requested photo size.
                     val fallbackPreview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-                    val fallbackCapture = ImageCapture.Builder()
+                    val fallbackCaptureBuilder = ImageCapture.Builder()
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setJpegQuality(jpegQuality)
-                        .build()
+                    val fallbackRequestedSize = resolutionSizeForMode(selectedResolution, availableResolutionSizes)
+                    if (fallbackRequestedSize != null) {
+                        fallbackCaptureBuilder.setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setResolutionFilter { supportedSizes, _ ->
+                                    supportedSizes.filter { it.width == fallbackRequestedSize.width && it.height == fallbackRequestedSize.height }
+                                }
+                                .build()
+                        )
+                    }
+                    val fallbackCapture = fallbackCaptureBuilder.build()
                     val fallbackViewPort = view.viewPort
                     val fallbackUseCases = UseCaseGroup.Builder().apply {
                         if (fallbackViewPort != null) setViewPort(fallbackViewPort)
                         addUseCase(fallbackPreview)
                         addUseCase(fallbackCapture)
                     }.build()
-                    val fallbackCamera = provider.bindToLifecycle(lifecycleOwner, selector, fallbackUseCases)
+                    val fallbackCamera = try {
+                        provider.bindToLifecycle(lifecycleOwner, selector, fallbackUseCases)
+                    } catch (captureSizeError: Exception) {
+                        // Last resort: AUTO for both use cases, never leave the camera unbound.
+                        val autoCapture = ImageCapture.Builder()
+                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                            .setJpegQuality(jpegQuality)
+                            .build()
+                        val autoUseCases = UseCaseGroup.Builder().apply {
+                            if (fallbackViewPort != null) setViewPort(fallbackViewPort)
+                            addUseCase(fallbackPreview)
+                            addUseCase(autoCapture)
+                        }.build()
+                        val autoCamera = provider.bindToLifecycle(lifecycleOwner, selector, autoUseCases)
+                        boundProvider = provider
+                        boundPreview = fallbackPreview
+                        boundImageCapture = autoCapture
+                        cameraState.status = "REQUESTED SIZE UNSUPPORTED · AUTO ACTIVE"
+                        onCaptureReady(autoCapture)
+                        onResolutionApplied(autoCapture.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
+                        camera = autoCamera
+                        cameraState.hasFlash = autoCamera.cameraInfo.hasFlashUnit()
+                        DebugLog.info("RENDER_PARITY", "CameraX AUTO fallback · Preview=${fallbackPreview.resolutionInfo?.resolution} · ImageCapture=${autoCapture.resolutionInfo?.resolution}")
+                        return@addListener
+                    }
                     boundProvider = provider
                     boundPreview = fallbackPreview
                     boundImageCapture = fallbackCapture
-                    cameraState.status = "REQUESTED SIZE UNSUPPORTED · AUTO ACTIVE"
+                    val fallbackActual = fallbackCapture.resolutionInfo?.resolution
+                    cameraState.status = "PREVIEW AUTO · CAPTURE ${fallbackActual?.width ?: 0}×${fallbackActual?.height ?: 0}"
                     onCaptureReady(fallbackCapture)
-                    onResolutionApplied(fallbackCapture.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
+                    onResolutionApplied(fallbackActual?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
                     camera = fallbackCamera
                     cameraState.hasFlash = fallbackCamera.cameraInfo.hasFlashUnit()
+                    DebugLog.info("RENDER_PARITY", "CameraX Preview AUTO fallback · Preview=${fallbackPreview.resolutionInfo?.resolution} · ImageCapture=${fallbackActual}")
                     return@addListener
                 }
                 boundProvider = provider
