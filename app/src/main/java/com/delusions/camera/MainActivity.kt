@@ -2,7 +2,6 @@ package com.delusions.camera
 
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
-import com.delusions.camera.ui.components.QuickLookDial
 import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
@@ -986,10 +985,21 @@ private fun SettingsScreen(
             Text("FILE FORMAT", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             var formatMenuExpanded by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { formatMenuExpanded = true }) {
-                    Text(photoFormat, color = Color.White, fontSize = 11.sp)
-                }
-                DropdownMenu(expanded = formatMenuExpanded, onDismissRequest = { formatMenuExpanded = false }) {
+                OutlinedButton(
+                    onClick = { formatMenuExpanded = true },
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CameraTokens.Palette.primary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CameraTokens.Palette.hairline),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text(photoFormat, fontSize = 11.sp) }
+                DropdownMenu(
+                    expanded = formatMenuExpanded,
+                    onDismissRequest = { formatMenuExpanded = false },
+                    modifier = Modifier.background(CameraTokens.Palette.surface, RoundedCornerShape(6.dp))
+                        .border(1.dp, CameraTokens.Palette.hairline, RoundedCornerShape(6.dp)),
+                    containerColor = CameraTokens.Palette.surface,
+                    tonalElevation = 0.dp
+                ) {
                     (listOf("JPEG", "PNG") + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) listOf("HEIF") else emptyList()).forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option) },
@@ -1007,10 +1017,21 @@ private fun SettingsScreen(
             Text("PHOTO RESOLUTION", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             var resolutionMenuExpanded by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { resolutionMenuExpanded = true }) {
-                    Text(selectedResolution, color = Color.White, fontSize = 11.sp)
-                }
-                DropdownMenu(expanded = resolutionMenuExpanded, onDismissRequest = { resolutionMenuExpanded = false }) {
+                OutlinedButton(
+                    onClick = { resolutionMenuExpanded = true },
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CameraTokens.Palette.primary),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CameraTokens.Palette.hairline),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                ) { Text(selectedResolution, fontSize = 11.sp) }
+                DropdownMenu(
+                    expanded = resolutionMenuExpanded,
+                    onDismissRequest = { resolutionMenuExpanded = false },
+                    modifier = Modifier.background(CameraTokens.Palette.surface, RoundedCornerShape(6.dp))
+                        .border(1.dp, CameraTokens.Palette.hairline, RoundedCornerShape(6.dp)),
+                    containerColor = CameraTokens.Palette.surface,
+                    tonalElevation = 0.dp
+                ) {
                     resolutionOptions.forEach { option ->
                         DropdownMenuItem(
                             text = { Text(option) },
@@ -1040,8 +1061,7 @@ private fun SettingsScreen(
             Text("SELF TIMER", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 listOf(0, 3, 5, 10).forEach { seconds ->
-                    FilterChip(selected = timerSeconds == seconds, onClick = { onTimerChange(seconds) },
-                        label = { Text(if (seconds == 0) "OFF" else "${seconds}s", fontSize = 12.sp) })
+                    MonoChoiceChip(label = if (seconds == 0) "OFF" else "${seconds}s", selected = timerSeconds == seconds, onClick = { onTimerChange(seconds) })
                 }
             }
         }
@@ -1137,18 +1157,14 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("SEARCH LOGS") })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("ALL", "INFO", "WARN", "ERROR", "PERF").forEach { item ->
-                FilterChip(selected = level == item, onClick = { level = item }, label = { Text(item, fontSize = 10.sp) })
+                MonoChoiceChip(label = item, selected = level == item, onClick = { level = item })
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text("PIPELINE PROFILING", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 ProfilingMode.values().forEach { item ->
-                    FilterChip(
-                        selected = profilingMode == item,
-                        onClick = { profilingMode = item; DebugLog.setProfilingMode(item) },
-                        label = { Text(if (item == ProfilingMode.NORMAL) "NORMAL" else "DEEP PROFILING", fontSize = 10.sp) }
-                    )
+                    MonoChoiceChip(label = if (item == ProfilingMode.NORMAL) "NORMAL" else "DEEP PROFILING", selected = profilingMode == item, onClick = { profilingMode = item; DebugLog.setProfilingMode(item) })
                 }
             }
             Text(DebugLog.deviceSummary(), color = Muted, fontSize = 9.sp)
@@ -1242,6 +1258,38 @@ private fun SettingsInfoRow(label: String, value: String, detail: String) {
             Text(detail, color = Muted, fontSize = 11.sp)
         }
         Text(value, color = Muted, fontSize = 12.sp)
+    }
+}
+
+
+@Composable
+private fun MonoChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) CameraTokens.Palette.primary else CameraTokens.Palette.surface)
+            .border(
+                1.dp,
+                if (selected) CameraTokens.Palette.primary else CameraTokens.Palette.hairline,
+                shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            color = if (selected) Color(0xFF080808) else CameraTokens.Palette.secondary,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
+        )
     }
 }
 
