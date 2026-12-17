@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DelusionsApp() {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val prefs = remember { context.getSharedPreferences("delusions_settings", Context.MODE_PRIVATE) }
     var permission by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
@@ -548,6 +549,7 @@ private fun DelusionsApp() {
                     Box(Modifier.size(if (veryCompactHeight) 60.dp else if (compactHeight) 68.dp else 80.dp).border(3.dp, CameraTokens.Palette.primary, CircleShape).padding(7.dp).background(Red, CircleShape)) {
                         Surface(
                             onClick = captureClick@{
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !legacyStoragePermission) {
                                     legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                     return@captureClick
@@ -816,15 +818,17 @@ private fun ToolButton(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(CameraTokens.Radius.preview)
+    val haptics = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(CameraTokens.Radius.panel)
     val tint = if (selected) Accent else CameraTokens.Palette.secondary
     Column(
         modifier = modifier
             .fillMaxHeight()
             .clip(shape)
             .background(if (selected) Accent.copy(alpha = 0.16f) else Color.Transparent, shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
+            .then(if (onClick != null) Modifier.clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() } else Modifier)
+            .padding(horizontal = CameraTokens.Space.xxs, vertical = CameraTokens.Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -1218,9 +1222,11 @@ private fun MonoChoiceChip(
     selected: Boolean,
     onClick: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(CameraTokens.Radius.panel)
     Row(
         modifier = Modifier
+            .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             .clip(shape)
             .background(if (selected) CameraTokens.Palette.primary else CameraTokens.Palette.surface)
             .border(
@@ -1228,8 +1234,8 @@ private fun MonoChoiceChip(
                 if (selected) CameraTokens.Palette.primary else CameraTokens.Palette.hairline,
                 shape
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
+            .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
