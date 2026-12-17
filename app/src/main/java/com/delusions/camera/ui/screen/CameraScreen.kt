@@ -88,6 +88,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -185,6 +187,7 @@ fun CameraScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var camera by remember { mutableStateOf<Camera?>(null) }
@@ -243,6 +246,7 @@ fun CameraScreen(
                     val cam = camera
                     val view = previewView
                     if (cam != null && view != null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         lastFocusOffset = offset
                         cameraState.focusTap = offset
                         if (focusLocked || exposureLocked) {
@@ -270,7 +274,7 @@ fun CameraScreen(
             }
     ) {
         AndroidView(
-            modifier = Modifier.fillMaxSize().clipToBounds().background(Color(0xFF171717), RoundedCornerShape(2.dp)),
+            modifier = Modifier.fillMaxSize().clipToBounds().background(CameraTokens.Palette.pureBlack, RoundedCornerShape(CameraTokens.Radius.indicator)),
             factory = { ctx ->
                 PreviewView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -292,8 +296,8 @@ fun CameraScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
-                Surface(color = CameraTokens.Palette.scrim.copy(alpha = 0.86f), shape = RoundedCornerShape(12.dp)) {
-                    Text("✓  SAVED TO GALLERY", color = Color.White, fontSize = 12.sp, letterSpacing = 1.sp,
+                Surface(color = CameraTokens.Palette.scrim.copy(alpha = 0.86f), shape = RoundedCornerShape(CameraTokens.Radius.panel)) {
+                    Text("✓  SAVED TO GALLERY", color = Color.White, fontSize = CameraTokens.Type.telemetry, letterSpacing = 1.sp,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
                 }
             }
@@ -312,8 +316,8 @@ fun CameraScreen(
         if (monitorState.falseColor) {
             Text(
                 "FALSE COLOR  ·  MONITOR ONLY  ·  NOT SAVED",
-                color = CameraTokens.Palette.primary, fontSize = 11.sp,
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp)
+                color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry,
+                modifier = Modifier.align(Alignment.TopStart).padding(CameraTokens.Space.sm)
                     .background(CameraTokens.Palette.scrim.copy(alpha = 0.8f), RoundedCornerShape(6.dp)).padding(6.dp)
             )
         }
@@ -326,7 +330,7 @@ fun CameraScreen(
         if (cameraState.hasFlash) {
             IconButton(
                 onClick = { cameraState.flash = cameraState.flash.next() },
-                modifier = Modifier.align(Alignment.TopEnd)
+                modifier = Modifier.align(Alignment.TopEnd).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             ) {
                 Icon(
                     imageVector = when (cameraState.flash) {
@@ -345,8 +349,10 @@ fun CameraScreen(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
                 color = Color.White, fontSize = 12.sp,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
-                    .background(CameraTokens.Palette.scrim.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                    .background(CameraTokens.Palette.scrim.copy(alpha = 0.6f), RoundedCornerShape(CameraTokens.Radius.preview))
+                    .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
                     .clickable {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         camera?.cameraControl?.setZoomRatio(1f.coerceIn(cameraState.minZoom, cameraState.maxZoom))
                     }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
