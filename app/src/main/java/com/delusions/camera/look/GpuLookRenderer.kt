@@ -26,16 +26,18 @@ internal object GpuLookRenderer {
         return """
             uniform shader sourceImage;
             uniform float2 resolution;
+            uniform float spatialScale;
             half4 main(float2 p) {
                 half4 c = sourceImage.eval(p);
-                if (p.x < 1.0 || p.y < 1.0 || p.x >= resolution.x - 1.0 || p.y >= resolution.y - 1.0) {
+                float radius = max(spatialScale, 0.25);
+                if (p.x < radius || p.y < radius || p.x >= resolution.x * spatialScale - radius || p.y >= resolution.y * spatialScale - radius) {
                     return c;
                 }
                 float3 blur = (
-                    sourceImage.eval(p + float2(-1.0, 0.0)).rgb +
-                    sourceImage.eval(p + float2(1.0, 0.0)).rgb +
-                    sourceImage.eval(p + float2(0.0, -1.0)).rgb +
-                    sourceImage.eval(p + float2(0.0, 1.0)).rgb
+                    sourceImage.eval(p + float2(-radius, 0.0)).rgb +
+                    sourceImage.eval(p + float2(radius, 0.0)).rgb +
+                    sourceImage.eval(p + float2(0.0, -radius)).rgb +
+                    sourceImage.eval(p + float2(0.0, radius)).rgb
                 ) * 0.25;
                 float3 result = clamp(float3(c.rgb) + (float3(c.rgb) - blur) * $strength, 0.0, 1.0);
                 return half4(half3(result), c.a);
