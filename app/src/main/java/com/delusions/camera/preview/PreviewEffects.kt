@@ -35,7 +35,7 @@ object PreviewEffects {
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
-    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT): Boolean {
+    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, targetWidth: Int = 0, targetHeight: Int = 0): Boolean {
         if (look == Look.NONE && !falseColor && adjustments.isDefault) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
             removeResizeListener(view)
@@ -56,8 +56,14 @@ object PreviewEffects {
             val shader = RuntimeShader(source)
             val width = view.width.coerceAtLeast(1).toFloat()
             val height = view.height.coerceAtLeast(1).toFloat()
-            shader.setFloatUniform("resolution", width, height)
-            if (source.contains("uniform float spatialScale;")) shader.setFloatUniform("spatialScale", 1f)
+            val spatialScale = if (targetWidth > 0 && targetHeight > 0) {
+                minOf(targetWidth, targetHeight).toFloat() / minOf(width, height)
+            } else 1f
+            // Use the selected/actual capture dimensions as the virtual effect canvas.
+            // RenderEffect still draws into the on-screen view, but resolution-dependent
+            // uniforms now describe the same coordinate scale used by the final photo path.
+            shader.setFloatUniform("resolution", width * spatialScale, height * spatialScale)
+            if (source.contains("uniform float spatialScale;")) shader.setFloatUniform("spatialScale", spatialScale)
             val lookEffect = RenderEffect.createRuntimeShaderEffect(shader, "sourceImage")
             val activeShaders = mutableListOf(shader)
             val effect = if (adjustments.sharpness > 0f) {
@@ -73,8 +79,12 @@ object PreviewEffects {
             val resizeListener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                 val newWidth = (right - left).coerceAtLeast(1).toFloat()
                 val newHeight = (bottom - top).coerceAtLeast(1).toFloat()
+                val resizedScale = if (targetWidth > 0 && targetHeight > 0) {
+                    minOf(targetWidth, targetHeight).toFloat() / minOf(newWidth, newHeight)
+                } else 1f
                 activeShaders.forEach { active ->
-                    active.setFloatUniform("resolution", newWidth, newHeight)
+                    active.setFloatUniform("resolution", newWidth * resizedScale, newHeight * resizedScale)
+                    if (source.contains("uniform float spatialScale;")) active.setFloatUniform("spatialScale", resizedScale)
                 }
             }
             resizeListeners[view] = resizeListener
