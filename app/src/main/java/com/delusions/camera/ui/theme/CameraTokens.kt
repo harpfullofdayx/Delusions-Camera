@@ -78,6 +78,7 @@ object CameraTokens {
         val gridSwatch: Dp = 24.dp
         val viewfinderMaxWidth: Dp = 900.dp
         val sheetMaxWidth: Dp = 760.dp
+        val toolDockMaxWidth: Dp = 620.dp
         val compactHeightBreakpoint: Dp = 620.dp
         val veryCompactHeightBreakpoint: Dp = 500.dp
         val wideScreenBreakpoint: Dp = 600.dp
