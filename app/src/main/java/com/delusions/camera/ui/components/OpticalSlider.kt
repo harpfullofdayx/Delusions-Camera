@@ -61,6 +61,7 @@ fun OpticalSlider(
             .height(CameraTokens.Control.minimumTouchTarget)
             .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             .semantics {
+                // Progress semantics expose the range without relying on a non-existent Compose Slider role.
                 contentDescription = label
                 progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange)
                 setProgress { requested ->
