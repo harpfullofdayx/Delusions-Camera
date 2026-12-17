@@ -41,6 +41,7 @@ object CameraTokens {
         val compactGutter: Dp = 8.dp
         val hairline: Dp = 1.dp
         val gridGap: Dp = 2.dp
+        val controlInset: Dp = 8.dp
     }
 
     object Type {
@@ -69,6 +70,17 @@ object CameraTokens {
         val headerHeight: Dp = 40.dp
         val iconVisual: Dp = 20.dp
         val iconButton: Dp = 48.dp
+        val toggleWidth: Dp = 40.dp
+        val toggleHeight: Dp = 32.dp
+        val toggleTrackWidth: Dp = 32.dp
+        val toggleTrackHeight: Dp = 24.dp
+        val toggleKnobRadius: Dp = 8.dp
+        val gridSwatch: Dp = 24.dp
+        val viewfinderMaxWidth: Dp = 900.dp
+        val sheetMaxWidth: Dp = 760.dp
+        val compactHeightBreakpoint: Dp = 620.dp
+        val veryCompactHeightBreakpoint: Dp = 500.dp
+        val wideScreenBreakpoint: Dp = 600.dp
         val bottomDeckFraction = 0.33f
     }
 }
