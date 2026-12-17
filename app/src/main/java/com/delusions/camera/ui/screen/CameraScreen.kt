@@ -2,7 +2,6 @@ package com.delusions.camera.ui.screen
 
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
-import com.delusions.camera.ui.components.QuickLookDial
 import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
