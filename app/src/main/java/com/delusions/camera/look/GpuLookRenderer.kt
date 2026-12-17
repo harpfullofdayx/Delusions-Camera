@@ -50,8 +50,10 @@ internal object GpuLookRenderer {
         require(width > 0 && height > 0) { "Invalid GPU input dimensions" }
 
         val shader = RuntimeShader(shaderSource).apply {
-            setFloatUniform("resolution", width.toFloat(), height.toFloat())
-            if (shaderSource.contains("uniform float spatialScale;")) setFloatUniform("spatialScale", spatialScale.coerceIn(0.25f, 32f))
+            val scale = spatialScale.coerceIn(0.25f, 32f)
+            // AGSL coordinates are normalized to the live PreviewView-sized virtual canvas.
+            setFloatUniform("resolution", width.toFloat() / scale, height.toFloat() / scale)
+            if (shaderSource.contains("uniform float spatialScale;")) setFloatUniform("spatialScale", scale)
         }
         val node = RenderNode("DELUSIONS_StillPhoto")
         node.setPosition(0, 0, width, height)
