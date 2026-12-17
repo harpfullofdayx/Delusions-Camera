@@ -478,7 +478,7 @@ internal class GpuTextureSession(private val width: Int, private val height: Int
                     +noise21(coord*3.4+vec2(-4.1,13.2))*0.17;
                 float patchAmount=smoothstep(-0.18,0.30,organic+outlier*1.25-0.10);
                 float chromatic=smoothstep(0.055,0.28,outlier);
-                float amount=clamp(patch*chromatic*0.82,0.0,0.78);
+                float amount=clamp(patchAmount*chromatic*0.82,0.0,0.78);
                 float targetL=dot(target,LUMA);
                 float sourceL=dot(c,LUMA);
                 float meanL=dot(meanColor,LUMA);
