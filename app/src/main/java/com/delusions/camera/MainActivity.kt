@@ -452,7 +452,7 @@ private fun DelusionsApp() {
                     fontFamily = FontFamily.Monospace,
                     letterSpacing = CameraTokens.Type.primaryTracking
                 )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                     val lookActive = lookState.look != Look.NONE
                     Text(
                         if (!lookActive) "ORIGINAL" else lookState.look.name.replace('_', ' '),
@@ -463,7 +463,7 @@ private fun DelusionsApp() {
                         maxLines = 1,
                         modifier = Modifier
                             .background(if (lookActive) Accent else Chip, RoundedCornerShape(CameraTokens.Radius.panel))
-                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                            .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs)
                     )
                     IconButton(onClick = { showSettings = true }, modifier = Modifier.size(CameraTokens.Control.iconButton)) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings", tint = CameraTokens.Palette.primary, modifier = Modifier.size(CameraTokens.Control.iconVisual))
@@ -497,7 +497,7 @@ private fun DelusionsApp() {
                 Box(Modifier.weight(1f).fillMaxWidth().background(Panel, RoundedCornerShape(CameraTokens.Radius.preview)), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("CAMERA PERMISSION REQUIRED", color = CameraTokens.Palette.primary)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(CameraTokens.Space.sm))
                         Button(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) { Text("GRANT ACCESS") }
                     }
                 }
@@ -512,7 +512,7 @@ private fun DelusionsApp() {
                         .height(CameraTokens.Control.toolDockHeight)
                         .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
                         .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                        .padding(horizontal = CameraTokens.Space.xs, vertical = CameraTokens.Space.xs),
                     horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -711,7 +711,7 @@ private fun DelusionsApp() {
                 title = { Text("PLEASE WAIT") },
                 text = { Text("Подождите завершения снимка. Новая операция временно недоступна.") },
                 confirmButton = {
-                    TextButton(onClick = { showWaitDialog = false }) { Text("OK") }
+                    OpticalTextButton(onClick = { showWaitDialog = false }) { Text("OK") }
                 }
             )
         }
@@ -810,6 +810,29 @@ private fun takePlainPhoto(
 }
 
 @Composable
+private fun OpticalTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs),
+    content: @Composable () -> Unit
+) {
+    val haptics = LocalHapticFeedback.current
+    Box(
+        modifier = modifier
+            .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
+            .clip(RoundedCornerShape(CameraTokens.Radius.panel))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(contentPadding),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
+}
+
+@Composable
 private fun ToolButton(
     label: String,
     icon: ImageVector,
@@ -844,10 +867,10 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier, 
             .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
             .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(10.dp)
+            .padding(CameraTokens.Space.sm)
     ) {
         Text(value, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary)
-        Text(label, color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = 1.sp)
+        Text(label, color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
     }
 }
 
@@ -923,15 +946,15 @@ private fun SettingsScreen(
     Column(
         Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState())
             .padding(horizontal = CameraTokens.Space.lg, vertical = CameraTokens.Space.md),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
                 Text("SETTINGS", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
-                Text("DELUSIONS  /  DEVICE CONFIGURATION", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = 0.8.sp)
+                Text("DELUSIONS  /  DEVICE CONFIGURATION", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
             }
-            TextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+            OpticalTextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
 
         SettingsSectionTitle("CAPTURE & OUTPUT")
@@ -944,7 +967,7 @@ private fun SettingsScreen(
                     shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CameraTokens.Palette.primary),
                     border = androidx.compose.foundation.BorderStroke(1.dp, CameraTokens.Palette.hairline),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
                 ) { Text(photoFormat, fontSize = CameraTokens.Type.telemetry) }
                 DropdownMenu(
                     expanded = formatMenuExpanded,
@@ -1049,7 +1072,7 @@ private fun SettingsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
-                            Modifier.size(24.dp).background(swatch, RoundedCornerShape(CameraTokens.Radius.panel))
+                            Modifier.size(CameraTokens.Control.gridSwatch).background(swatch, RoundedCornerShape(CameraTokens.Radius.panel))
                                 .border(
                                     if (gridColor == swatch.toArgb()) 2.dp else 1.dp,
                                     CameraTokens.Palette.primary,
@@ -1071,8 +1094,8 @@ private fun SettingsScreen(
                 onDismissRequest = { confirmReset = false },
                 title = { Text("RESET SETTINGS?") },
                 text = { Text("Capture, metadata and viewfinder preferences will return to their defaults. Camera selection and LOOK memory will be kept.") },
-                confirmButton = { TextButton(onClick = { onResetDefaults(); confirmReset = false }) { Text("RESET") } },
-                dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("CANCEL") } }
+                confirmButton = { OpticalTextButton(onClick = { onResetDefaults(); confirmReset = false }) { Text("RESET") } },
+                dismissButton = { OpticalTextButton(onClick = { confirmReset = false }) { Text("CANCEL") } }
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -1112,15 +1135,15 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
     }
     Column(
         Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
+            .padding(horizontal = CameraTokens.Space.lg, vertical = CameraTokens.Space.md),
+        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("DEBUG CONSOLE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
                 Text("BUILD ${BuildConfig.VERSION_NAME} · ANDROID ${Build.VERSION.SDK_INT} · ${DebugLog.totalEntryCount()} EVENTS", color = Muted, fontSize = CameraTokens.Type.micro)
             }
-            TextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary) }
+            OpticalTextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary) }
         }
         OutlinedTextField(value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("SEARCH LOGS") })
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
@@ -1194,7 +1217,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
             Text("NO LOG ENTRIES", color = Muted, fontSize = CameraTokens.Type.telemetry, modifier = Modifier.padding(vertical = CameraTokens.Space.xl))
         } else {
             visible.asReversed().forEach { entry ->
-                Column(Modifier.fillMaxWidth().background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.fillMaxWidth().background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm), verticalAlignment = Alignment.CenterVertically) {
                         val tint = when (entry.level) { DebugLevel.ERROR -> CameraTokens.Palette.primary; DebugLevel.WARN -> CameraTokens.Palette.warning; DebugLevel.PERF -> CameraTokens.Palette.performance; else -> CameraTokens.Palette.secondary }
                         Text(entry.level.name, color = tint, fontSize = CameraTokens.Type.micro, fontWeight = FontWeight.Bold)
@@ -1212,8 +1235,8 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
 @Composable
 private fun SettingsSectionTitle(title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-        Spacer(Modifier.height(3.dp))
-        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(CameraTokens.Space.xs))
+        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
         Divider(color = Hairline)
     }
 }
@@ -1316,8 +1339,8 @@ private fun ImageControlScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("IMAGE CONTROL", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = onReset, contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.zero)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
@@ -1336,7 +1359,7 @@ private fun ImageControlScreen(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(selected.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp)
+            Text(selected.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium, letterSpacing = CameraTokens.Type.telemetryTracking)
             Text(String.format(Locale.US, "%.2f", current), color = Accent, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.Medium)
         }
         OpticalSlider(
@@ -1417,11 +1440,11 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("COLOR MIXER", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onChange(value.update(selectedRange, com.delusions.camera.look.ColorRangeAdjustment())) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = { onChange(value.update(selectedRange, com.delusions.camera.look.ColorRangeAdjustment())) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             }
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.md), verticalAlignment = Alignment.CenterVertically) {
             ColorRange.values().forEach { item ->
                 val active = selectedRange == item
                 val color = colorFor(item)
@@ -1498,11 +1521,11 @@ private fun ProfilesScreen(
         verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
                 Text("PROFILES", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
                 Text("${profiles.size} SAVED · CURRENT ${currentLook.label.uppercase()}", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
             }
-            TextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+            OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
             OutlinedTextField(
@@ -1510,16 +1533,16 @@ private fun ProfilesScreen(
                 onValueChange = { name = it },
                 placeholder = { Text("New profile name", fontSize = CameraTokens.Type.telemetry) },
                 singleLine = true,
-                modifier = Modifier.weight(1f).height(48.dp),
+                modifier = Modifier.weight(1f).heightIn(min = CameraTokens.Control.minimumTouchTarget),
                 textStyle = androidx.compose.ui.text.TextStyle(fontSize = CameraTokens.Type.telemetry),
             )
-            Button(onClick = { if (name.isNotBlank()) onSave(name.trim()); name = "" }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) { Text("SAVE", fontSize = CameraTokens.Type.telemetry) }
+            Button(onClick = { if (name.isNotBlank()) onSave(name.trim()); name = "" }, contentPadding = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)) { Text("SAVE", fontSize = CameraTokens.Type.telemetry) }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = onExport,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 5.dp)
+                contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
             ) { Text("EXPORT BACKUP", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             OutlinedButton(
                 onClick = onImport,
@@ -1528,13 +1551,13 @@ private fun ProfilesScreen(
             ) { Text("IMPORT BACKUP", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
         if (profiles.isEmpty()) {
-            Text("NO SAVED PROFILES YET", color = Muted, fontSize = CameraTokens.Type.telemetry, modifier = Modifier.padding(vertical = 8.dp))
+            Text("NO SAVED PROFILES YET", color = Muted, fontSize = CameraTokens.Type.telemetry, modifier = Modifier.padding(vertical = CameraTokens.Space.sm))
         } else {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                 profiles.forEach { profile ->
                     Column(
-                        Modifier.width(148.dp).background(CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.preview))
-                            .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.preview)).padding(8.dp),
+                        Modifier.width(CameraTokens.Control.profileCardWidth).background(CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.preview))
+                            .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.preview)).padding(CameraTokens.Space.sm),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1542,13 +1565,13 @@ private fun ProfilesScreen(
                                 Text(profile.name, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
                                 Text(profile.look.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
                             }
-                            TextButton(onClick = { onFavorite(profile) }, contentPadding = PaddingValues(2.dp)) { Text(if (profile.favorite) "★" else "☆", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { onFavorite(profile) }, contentPadding = PaddingValues(CameraTokens.Space.xxs)) { Text(if (profile.favorite) "★" else "☆", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
                         }
-                        Button(onClick = { onApply(profile) }, modifier = Modifier.fillMaxWidth().height(30.dp), contentPadding = PaddingValues(0.dp)) { Text("APPLY", fontSize = CameraTokens.Type.telemetry) }
+                        Button(onClick = { onApply(profile) }, modifier = Modifier.fillMaxWidth().heightIn(min = CameraTokens.Control.minimumTouchTarget), contentPadding = PaddingValues(0.dp)) { Text("APPLY", fontSize = CameraTokens.Type.telemetry) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { renameTarget = profile; renameValue = profile.name }, contentPadding = PaddingValues(2.dp)) { Text("RENAME", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                            TextButton(onClick = { onDuplicate(profile) }, contentPadding = PaddingValues(2.dp)) { Text("COPY", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                            TextButton(onClick = { onDelete(profile) }, contentPadding = PaddingValues(2.dp)) { Text("DELETE", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { renameTarget = profile; renameValue = profile.name }, contentPadding = PaddingValues(2.dp)) { Text("RENAME", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { onDuplicate(profile) }, contentPadding = PaddingValues(2.dp)) { Text("COPY", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { onDelete(profile) }, contentPadding = PaddingValues(2.dp)) { Text("DELETE", color = Muted, fontSize = CameraTokens.Type.telemetry) }
                         }
                     }
                 }
@@ -1558,8 +1581,8 @@ private fun ProfilesScreen(
     renameTarget?.let { target ->
         AlertDialog(onDismissRequest = { renameTarget = null }, title = { Text("RENAME PROFILE") },
             text = { OutlinedTextField(value = renameValue, onValueChange = { renameValue = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (renameValue.isNotBlank()) onRename(target, renameValue.trim()); renameTarget = null }) { Text("SAVE") } },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("CANCEL") } })
+            confirmButton = { OpticalTextButton(onClick = { if (renameValue.isNotBlank()) onRename(target, renameValue.trim()); renameTarget = null }) { Text("SAVE") } },
+            dismissButton = { OpticalTextButton(onClick = { renameTarget = null }) { Text("CANCEL") } })
     }
 }
 
@@ -1584,7 +1607,7 @@ private fun LooksScreen(
             Text("LOOKS", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(current.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
-                TextButton(onClick = onBack, contentPadding = PaddingValues(start = 9.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(start = CameraTokens.Space.sm, end = CameraTokens.Space.zero, top = CameraTokens.Space.zero, bottom = CameraTokens.Space.zero)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             }
         }
         LazyRow(
