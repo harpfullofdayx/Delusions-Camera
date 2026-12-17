@@ -216,45 +216,19 @@ fun CameraScreen(
             onCaptureReady(null)
         }
     }
-    var focusLocked by remember { mutableStateOf(false) }
-    var exposureLocked by remember { mutableStateOf(false) }
-    var lastFocusOffset by remember { mutableStateOf<Offset?>(null) }
-
-    fun applyMeteringLocks(lockAf: Boolean, lockAe: Boolean): Boolean {
-        val cam = camera ?: return false
-        val view = previewView ?: return false
-        val offset = lastFocusOffset ?: return false
-        if (!lockAf && !lockAe) {
-            cam.cameraControl.cancelFocusAndMetering()
-            return true
-        }
-        val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
-        val flags = (if (lockAf) FocusMeteringAction.FLAG_AF else 0) or
-            (if (lockAe) FocusMeteringAction.FLAG_AE else 0)
-        val action = FocusMeteringAction.Builder(point, flags).disableAutoCancel().build()
-        if (!cam.cameraInfo.isFocusMeteringSupported(action)) return false
-        cam.cameraControl.startFocusAndMetering(action)
-        return true
-    }
 
     // v0.1.1 layout fix kept: preview and overlays share one root Box that receives the caller's modifier.
     Box(
         modifier = modifier
             .clipToBounds()
             // Tap to focus + meter.
-            .pointerInput(camera, previewView, focusLocked, exposureLocked) {
+            .pointerInput(camera, previewView) {
                 detectTapGestures { offset ->
                     val cam = camera
                     val view = previewView
                     if (cam != null && view != null) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        lastFocusOffset = offset
                         cameraState.focusTap = offset
-                        if (focusLocked || exposureLocked) {
-                            runCatching { cam.cameraControl.cancelFocusAndMetering() }
-                            focusLocked = false
-                            exposureLocked = false
-                        }
                         val point = view.meteringPointFactory.createPoint(offset.x, offset.y)
                         val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
                             .setAutoCancelDuration(4, TimeUnit.SECONDS).build()
@@ -324,9 +298,7 @@ fun CameraScreen(
         }
 
         FocusIndicator(
-            point = if (focusLocked || exposureLocked) lastFocusOffset else cameraState.focusTap,
-            focusLocked = focusLocked,
-            exposureLocked = exposureLocked
+            point = cameraState.focusTap
         )
         if (cameraState.hasFlash) {
             IconButton(
@@ -362,16 +334,13 @@ fun CameraScreen(
     }
 
     LaunchedEffect(camera) {
-        focusLocked = false
-        exposureLocked = false
-        lastFocusOffset = null
         cameraState.focusTap = null
     }
 
     LaunchedEffect(cameraState.focusTap, focusLocked, exposureLocked) {
-        if (cameraState.focusTap != null && !focusLocked && !exposureLocked) {
+        if (cameraState.focusTap != null) {
             delay(1200)
-            if (!focusLocked && !exposureLocked) cameraState.focusTap = null
+            cameraState.focusTap = null
         }
     }
 
