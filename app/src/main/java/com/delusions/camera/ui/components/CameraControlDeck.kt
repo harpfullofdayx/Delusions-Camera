@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.material3.Icon
@@ -39,7 +40,7 @@ fun CameraControlDeck(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            modifier = Modifier.size(CameraTokens.Control.iconButton).background(CameraTokens.Palette.surfaceRaised, CircleShape),
+            modifier = Modifier.size(CameraTokens.Control.iconButton).background(CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)),
             onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSwitchCamera() }
         ) {
             Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Switch camera", tint = CameraTokens.Palette.primary)
