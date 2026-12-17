@@ -19,11 +19,9 @@ import android.media.MediaActionSound
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Looper
-import android.provider.MediaStore
 import android.view.ViewGroup
 import android.util.Size
 import android.graphics.ImageFormat
@@ -104,8 +102,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Observer
 import com.delusions.camera.ui.theme.DarkroomPalette
-import com.delusions.camera.library.LibraryScreen
-import com.delusions.camera.library.LibraryBottomNavigation
 import com.delusions.camera.look.Look
 import com.delusions.camera.look.LookCategory
 import com.delusions.camera.look.ColorRange
@@ -262,9 +258,6 @@ private fun DelusionsApp() {
     }
     var selectedPhysicalCameraId by remember { mutableStateOf<String?>(null) }
     var showSettings by remember { mutableStateOf(false) }
-    var currentDestination by remember { mutableStateOf("CAMERA") }
-    var initialLibraryPhotoUri by remember { mutableStateOf<Uri?>(null) }
-    var latestPhotoRefresh by remember { mutableIntStateOf(0) }
     var showDebugConsole by remember { mutableStateOf(false) }
     var processingStage by remember { mutableStateOf<String?>(null) }
     var processingProgress by remember { mutableFloatStateOf(0f) }
@@ -276,7 +269,7 @@ private fun DelusionsApp() {
     var showHorizon by remember { mutableStateOf(prefs.getBoolean("show_horizon", false)) }
 
     // System Back and Android edge-swipe Back return through the in-app screen stack.
-    BackHandler(enabled = showLooks || showImageControls || showProfiles || showSettings || showColorMixer || showDebugConsole || currentDestination != "CAMERA") {
+    BackHandler(enabled = showLooks || showImageControls || showProfiles || showSettings || showColorMixer || showDebugConsole) {
         when {
             showColorMixer -> showColorMixer = false
             showLooks -> showLooks = false
@@ -284,7 +277,6 @@ private fun DelusionsApp() {
             showProfiles -> showProfiles = false
             showDebugConsole -> showDebugConsole = false
             showSettings -> showSettings = false
-            currentDestination != "CAMERA" -> currentDestination = "CAMERA"
         }
     }
     var showGrid by remember { mutableStateOf(prefs.getBoolean("show_grid", false)) }
@@ -305,7 +297,6 @@ private fun DelusionsApp() {
     var countdown by remember { mutableIntStateOf(0) }
     val reportCaptureStatus: (String) -> Unit = { status ->
         cameraState.status = status
-        if (status.startsWith("SAVED")) latestPhotoRefresh++
         if (status.startsWith("SAVED") || status.contains("FAILED")) {
             processingStage = null
             processingProgress = 0f
@@ -409,13 +400,6 @@ private fun DelusionsApp() {
                 },
                 onBack = { showSettings = false }
             )
-        } else if (currentDestination == "LIBRARY") {
-            LibraryScreen(
-                onCameraClick = { currentDestination = "CAMERA" },
-                onSettingsClick = { showSettings = true },
-                initialPhotoUri = initialLibraryPhotoUri,
-                onInitialPhotoOpened = { initialLibraryPhotoUri = null }
-            )
         } else BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
             // Responsive layout uses dp constraints rather than raw pixel resolution.
             val compactHeight = maxHeight < 620.dp
@@ -443,7 +427,6 @@ private fun DelusionsApp() {
                     letterSpacing = 2.2.sp
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LatestPhotoButton(refreshKey = latestPhotoRefresh, onClick = { uri -> initialLibraryPhotoUri = uri; currentDestination = "LIBRARY" })
                     val lookActive = lookState.look != Look.NONE
                     Text(
                         if (!lookActive) "ORIGINAL" else lookState.look.name.replace('_', ' '),
@@ -625,12 +608,6 @@ private fun DelusionsApp() {
                     }
                 }
                 Text(if (countdown > 0) "●  $countdown" else cameraState.status, color = if (countdown > 0) Color.White else Muted, fontSize = 12.sp, letterSpacing = 1.sp, modifier = Modifier.align(Alignment.CenterHorizontally))
-                LibraryBottomNavigation(
-                    selected = "CAMERA",
-                    onCamera = {},
-                    onLibrary = { currentDestination = "LIBRARY" },
-                    onSettings = { showSettings = true }
-                )
             }
             // Panel layer is a sibling overlay, not a Column child: it cannot participate in
             // measurement or steal height from the camera preview.
@@ -874,59 +851,6 @@ private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
     return parsed.firstOrNull { it.width == width && it.height == height }
 }
 
-@Composable
-private fun LatestPhotoButton(refreshKey: Int, onClick: (Uri) -> Unit) {
-    val context = LocalContext.current
-    val latest by produceState<Pair<Uri, Bitmap>?>(initialValue = null, key1 = refreshKey) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val resolver = context.contentResolver
-                val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                val projection = arrayOf(MediaStore.Images.Media._ID)
-                val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    resolver.query(
-                        collection,
-                        projection,
-                        "${MediaStore.Images.Media.RELATIVE_PATH} = ?",
-                        arrayOf("Pictures/DELUSIONS/"),
-                        "${MediaStore.Images.Media.DATE_ADDED} DESC"
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    resolver.query(
-                        collection,
-                        projection,
-                        "${MediaStore.Images.Media.DATA} LIKE ?",
-                        arrayOf("%/Pictures/DELUSIONS/%"),
-                        "${MediaStore.Images.Media.DATE_ADDED} DESC"
-                    )
-                }
-                val id = cursor?.use { if (it.moveToFirst()) it.getLong(0) else null }
-                    ?: return@runCatching null
-                val uri = android.content.ContentUris.withAppendedId(collection, id)
-                val bitmap = if (Build.VERSION.SDK_INT >= 29) {
-                    resolver.loadThumbnail(uri, Size(160, 160), null)
-                } else {
-                    @Suppress("DEPRECATION")
-                    MediaStore.Images.Thumbnails.getThumbnail(resolver, id, MediaStore.Images.Thumbnails.MINI_KIND, null)
-                }
-                if (bitmap != null) uri to bitmap else null
-            }.getOrNull()
-        }
-    }
-    Box(
-        Modifier.size(38.dp).clip(RoundedCornerShape(5.dp))
-            .background(Chip).clickable(enabled = latest != null) { latest?.first?.let(onClick) },
-        contentAlignment = Alignment.Center
-    ) {
-        if (latest != null) {
-            Image(latest!!.second.asImageBitmap(), contentDescription = "Latest saved photograph",
-                modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        } else {
-            Icon(Icons.Default.PhotoCamera, contentDescription = "Latest photograph unavailable", tint = Muted, modifier = Modifier.size(18.dp))
-        }
-    }
-}
 
 @Composable
 private fun SettingsScreen(
