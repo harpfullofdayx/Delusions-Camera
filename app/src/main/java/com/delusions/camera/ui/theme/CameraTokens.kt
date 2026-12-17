@@ -63,7 +63,7 @@ object CameraTokens {
     object Control {
         val minimumTouchTarget: Dp = 48.dp
         val shutterDiameter: Dp = 76.dp
-        val compactShutterDiameter: Dp = 68.dp
+        val compactShutterDiameter: Dp = 72.dp
         val focusReticleDiameter: Dp = 64.dp
         val toolDockHeight: Dp = 64.dp
         val headerHeight: Dp = 40.dp
