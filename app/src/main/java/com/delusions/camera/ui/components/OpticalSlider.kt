@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,6 +42,7 @@ fun OpticalSlider(
     modifier: Modifier = Modifier
 ) {
     val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val haptics = LocalHapticFeedback.current
     val haptics = LocalHapticFeedback.current
     val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
@@ -70,6 +73,7 @@ fun OpticalSlider(
             .pointerInput(valueRange.start, valueRange.endInclusive) {
                 detectTapGestures { point ->
                     latestOnValueChange(valueAt(point.x, size.width.toFloat()))
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
@@ -108,7 +112,7 @@ fun OpticalSlider(
         for (index in 0..tickCount) {
             val x = left + trackWidth * index / tickCount
             val major = index % 5 == 0
-            val halfHeight = if (major) CameraTokens.Space.xs.toPx() else 2.dp.toPx()
+            val halfHeight = if (major) CameraTokens.Space.xs.toPx() else CameraTokens.Space.xxs.toPx()
             drawLine(
                 color = CameraTokens.Palette.secondary,
                 start = Offset(x, y - halfHeight),
@@ -118,7 +122,7 @@ fun OpticalSlider(
         }
         drawCircle(
             color = CameraTokens.Palette.primary,
-            radius = 5.dp.toPx(),
+            radius = CameraTokens.Space.xs.toPx(),
             center = Offset(activeX, y)
         )
         drawCircle(
