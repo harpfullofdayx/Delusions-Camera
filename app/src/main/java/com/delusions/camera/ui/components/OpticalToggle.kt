@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.delusions.camera.ui.theme.CameraTokens
 
 /** Compact optical switch with a 48dp interactive target and no Material switch chrome. */
@@ -22,15 +24,16 @@ fun OpticalToggle(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     Box(
-        modifier = modifier.size(48.dp)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange),
+        modifier = modifier.size(CameraTokens.Control.minimumTouchTarget)
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onCheckedChange(it) }),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(width = 42.dp, height = 32.dp)) {
-            val left = 2.dp.toPx()
+        Canvas(Modifier.size(width = 40.dp, height = 32.dp)) {
+            val left = CameraTokens.Space.xs.toPx()
             val top = 6.dp.toPx()
-            val trackWidth = 38.dp.toPx()
+            val trackWidth = 32.dp.toPx()
             val trackHeight = 20.dp.toPx()
             drawRoundRect(
                 color = if (checked) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
