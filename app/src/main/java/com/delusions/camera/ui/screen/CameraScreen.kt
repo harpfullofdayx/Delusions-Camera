@@ -297,8 +297,8 @@ fun CameraScreen(
         ) {
             Box(Modifier.fillMaxSize().background(CameraTokens.Palette.primary.copy(alpha = 0.72f)), contentAlignment = Alignment.Center) {
                 Surface(color = CameraTokens.Palette.scrim.copy(alpha = 0.86f), shape = RoundedCornerShape(CameraTokens.Radius.panel)) {
-                    Text("✓  SAVED TO GALLERY", color = Color.White, fontSize = CameraTokens.Type.telemetry, letterSpacing = 1.sp,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp))
+                    Text("✓  SAVED TO GALLERY", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking,
+                        modifier = Modifier.padding(horizontal = CameraTokens.Space.lg, vertical = CameraTokens.Space.md))
                 }
             }
         }
@@ -348,14 +348,14 @@ fun CameraScreen(
             Text(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
                 color = Color.White, fontSize = CameraTokens.Type.telemetry,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraTokens.Space.sm)
                     .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.preview))
                     .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         camera?.cameraControl?.setZoomRatio(1f.coerceIn(cameraState.minZoom, cameraState.maxZoom))
                     }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
             )
         }
     }
