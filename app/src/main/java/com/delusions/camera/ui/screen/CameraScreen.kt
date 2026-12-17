@@ -195,6 +195,7 @@ fun CameraScreen(
     var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var boundPreview by remember { mutableStateOf<Preview?>(null) }
     var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var effectTargetResolution by remember { mutableStateOf<Size?>(null) }
 
     // A PreviewView can leave composition when the user opens another screen.
     // Release only the use cases owned by this composable, not every CameraX use case.
@@ -391,9 +392,14 @@ fun CameraScreen(
 
     // Preview-only effect (Look and/or False Color). If it cannot be applied, both are switched off
     // so the saved photo can never get a Look the preview is not showing.
-    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments) {
+    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments, effectTargetResolution) {
         val view = previewView ?: return@LaunchedEffect
-        val ok = PreviewEffects.apply(view, lookState.look, monitorState.falseColor, adjustments)
+        val target = effectTargetResolution
+        val ok = PreviewEffects.apply(
+            view, lookState.look, monitorState.falseColor, adjustments,
+            targetWidth = target?.width ?: 0,
+            targetHeight = target?.height ?: 0
+        )
         if (!ok) {
             DebugLog.error("PREVIEW", PreviewEffects.lastError ?: "Preview effect application failed")
             lookState.look = Look.NONE
@@ -464,13 +470,16 @@ fun CameraScreen(
                 val size = resolutionSizeForMode(selectedResolution, availableResolutionSizes)!!
                 // Filter CameraX candidates to the exact requested JPEG size.
                 // This also supports non-4:3 / non-16:9 sizes advertised by Camera2.
-                imageCaptureBuilder.setResolutionSelector(
-                    ResolutionSelector.Builder()
-                        .setResolutionFilter { supportedSizes, _ ->
-                            supportedSizes.filter { it.width == size.width && it.height == size.height }
-                        }
-                        .build()
-                )
+                val exactResolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionFilter { supportedSizes, _ ->
+                        supportedSizes.filter { it.width == size.width && it.height == size.height }
+                    }
+                    .build()
+                // Request the same selected stream size for Preview and ImageCapture.
+                // CameraX may reject this combination on devices with constrained stream tables;
+                // the existing AUTO fallback keeps the camera usable in that case.
+                previewBuilder.setResolutionSelector(exactResolutionSelector)
+                imageCaptureBuilder.setResolutionSelector(exactResolutionSelector)
             }
             if (targetPhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 Camera2Interop.Extender(previewBuilder).setPhysicalCameraId(targetPhysicalCameraId)
@@ -509,6 +518,7 @@ fun CameraScreen(
                     boundPreview = fallbackPreview
                     boundImageCapture = fallbackCapture
                     cameraState.status = "REQUESTED SIZE UNSUPPORTED · AUTO ACTIVE"
+                    effectTargetResolution = fallbackCapture.resolutionInfo?.resolution
                     onCaptureReady(fallbackCapture)
                     onResolutionApplied(fallbackCapture.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
                     camera = fallbackCamera
@@ -521,6 +531,9 @@ fun CameraScreen(
                 camera = bound
                 cameraState.hasFlash = bound.cameraInfo.hasFlashUnit()
                 val actual = imageCapture.resolutionInfo?.resolution
+                val previewActual = preview.resolutionInfo?.resolution
+                effectTargetResolution = actual
+                DebugLog.info("RENDER_PARITY", "CameraX stream sizes · Preview=${previewActual?.width ?: 0}x${previewActual?.height ?: 0} · ImageCapture=${actual?.width ?: 0}x${actual?.height ?: 0}")
                 onResolutionApplied(actual?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
                 val requestedSize = resolutionSizeForMode(selectedResolution, availableResolutionSizes)
                 if (requestedSize != null && actual != null &&
