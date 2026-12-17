@@ -3,6 +3,7 @@ package com.delusions.camera
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
 import com.delusions.camera.ui.components.OpticalToggle
+import com.delusions.camera.ui.components.OpticalTextButton
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
@@ -809,29 +810,6 @@ private fun takePlainPhoto(
 }
 
 @Composable
-private fun OpticalTextButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    contentPadding: PaddingValues = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs),
-    content: @Composable () -> Unit
-) {
-    val haptics = LocalHapticFeedback.current
-    Box(
-        modifier = modifier
-            .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
-            .clip(RoundedCornerShape(CameraTokens.Radius.panel))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(contentPadding),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
-}
-
-@Composable
 private fun ToolButton(
     label: String,
     icon: ImageVector,
@@ -1441,8 +1419,8 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("COLOR MIXER", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                OpticalTextButton(onClick = { onChange(value.update(selectedRange, com.delusions.camera.look.ColorRangeAdjustment())) }, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = { onChange(value.update(selectedRange, com.delusions.camera.look.ColorRangeAdjustment())) }, contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.zero)) { Text("RESET", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.zero)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.md), verticalAlignment = Alignment.CenterVertically) {
@@ -1526,7 +1504,7 @@ private fun ProfilesScreen(
                 Text("PROFILES", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
                 Text("${profiles.size} SAVED · CURRENT ${currentLook.label.uppercase()}", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
             }
-            OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
+            OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.zero)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
             OutlinedTextField(
@@ -1571,8 +1549,8 @@ private fun ProfilesScreen(
                         Button(onClick = { onApply(profile) }, modifier = Modifier.fillMaxWidth().heightIn(min = CameraTokens.Control.minimumTouchTarget), contentPadding = PaddingValues(0.dp)) { Text("APPLY", fontSize = CameraTokens.Type.telemetry) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             OpticalTextButton(onClick = { renameTarget = profile; renameValue = profile.name }, contentPadding = PaddingValues(CameraTokens.Space.xxs)) { Text("RENAME", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                            OpticalTextButton(onClick = { onDuplicate(profile) }, contentPadding = PaddingValues(2.dp)) { Text("COPY", color = Muted, fontSize = CameraTokens.Type.telemetry) }
-                            OpticalTextButton(onClick = { onDelete(profile) }, contentPadding = PaddingValues(2.dp)) { Text("DELETE", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { onDuplicate(profile) }, contentPadding = PaddingValues(CameraTokens.Space.xxs)) { Text("COPY", color = Muted, fontSize = CameraTokens.Type.telemetry) }
+                            OpticalTextButton(onClick = { onDelete(profile) }, contentPadding = PaddingValues(CameraTokens.Space.xxs)) { Text("DELETE", color = Muted, fontSize = CameraTokens.Type.telemetry) }
                         }
                     }
                 }
