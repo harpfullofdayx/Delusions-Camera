@@ -1,5 +1,6 @@
 package com.delusions.camera.look
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONObject
 import kotlin.math.pow
 
@@ -7,6 +8,7 @@ import kotlin.math.pow
  * Unified image-control state. Values are normalized and shared by preview, photo processing
  * and profile serialization.
  */
+@Immutable
 data class ImageAdjustments(
     val exposure: Float = 0f,       // -2..+2 EV
     val contrast: Float = 1f,       // 0.5..1.5
@@ -64,6 +66,7 @@ data class ImageAdjustments(
 }
 
 /** A saved preset. Built-in presets are generated in the UI; this model stores user presets. */
+@Immutable
 data class UserProfile(
     val id: String,
     val name: String,
