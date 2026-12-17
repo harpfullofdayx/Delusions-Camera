@@ -4,6 +4,7 @@ import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
 import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
+import com.delusions.camera.ui.components.OpticalTextButton
 import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
 import com.delusions.camera.ui.components.CameraControlDeck
@@ -417,7 +418,7 @@ fun CameraScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { previewError = null }) {
+                OpticalTextButton(onClick = { previewError = null }) {
                     Text("CLOSE")
                 }
             }
