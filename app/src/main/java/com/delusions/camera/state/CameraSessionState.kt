@@ -2,6 +2,7 @@ package com.delusions.camera.state
 
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,6 +26,7 @@ enum class FlashSetting(val imageCaptureMode: Int) {
  * Knows nothing about Looks or monitoring tools. (Named *SessionState* to avoid a clash with
  * androidx.camera.core.CameraState.)
  */
+@Stable
 class CameraSessionState {
     var lens by mutableIntStateOf(CameraSelector.LENS_FACING_BACK)
 
