@@ -24,6 +24,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import com.delusions.camera.ui.theme.CameraTokens
 
@@ -41,6 +44,7 @@ fun OpticalSlider(
 ) {
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val haptics = LocalHapticFeedback.current
+    var lastMajorHapticTick by remember { mutableIntStateOf(-1) }
     val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
@@ -76,10 +80,18 @@ fun OpticalSlider(
             .pointerInput(valueRange.start, valueRange.endInclusive) {
                 detectDragGestures(
                     onDragStart = { point ->
-                        latestOnValueChange(valueAt(point.x, size.width.toFloat()))
+                        val initial = valueAt(point.x, size.width.toFloat())
+                        latestOnValueChange(initial)
+                        lastMajorHapticTick = (((initial - valueRange.start) / span) * 20f).toInt() / 5
                     }
                 ) { change, _ ->
-                    latestOnValueChange(valueAt(change.position.x, size.width.toFloat()))
+                    val nextValue = valueAt(change.position.x, size.width.toFloat())
+                    latestOnValueChange(nextValue)
+                    val tick = (((nextValue - valueRange.start) / span) * 20f).toInt() / 5
+                    if (tick != lastMajorHapticTick) {
+                        lastMajorHapticTick = tick
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     change.consume()
                 }
             }
