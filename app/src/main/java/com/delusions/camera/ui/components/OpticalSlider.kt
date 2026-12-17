@@ -43,7 +43,7 @@ fun OpticalSlider(
     val latestOnValueChange by rememberUpdatedState(onValueChange)
     val haptics = LocalHapticFeedback.current
     var lastMajorHapticTick by remember { mutableIntStateOf(-1) }
-    val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val horizontalInsetPx = with(LocalDensity.current) { CameraTokens.Space.controlInset.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val fraction = ((clampedValue - valueRange.start) / span).coerceIn(0f, 1f)
