@@ -101,8 +101,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Observer
 import com.delusions.camera.ui.theme.DarkroomPalette
-import com.delusions.camera.library.LibraryScreen
-import com.delusions.camera.library.LibraryBottomNavigation
 import com.delusions.camera.look.Look
 import com.delusions.camera.look.LookCategory
 import com.delusions.camera.look.ColorRange
