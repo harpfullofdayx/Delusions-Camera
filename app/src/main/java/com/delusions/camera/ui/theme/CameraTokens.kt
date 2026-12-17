@@ -82,6 +82,7 @@ object CameraTokens {
         val compactHeightBreakpoint: Dp = 620.dp
         val veryCompactHeightBreakpoint: Dp = 500.dp
         val wideScreenBreakpoint: Dp = 600.dp
+        val profileCardWidth: Dp = 148.dp
         val bottomDeckFraction = 0.33f
     }
 }
