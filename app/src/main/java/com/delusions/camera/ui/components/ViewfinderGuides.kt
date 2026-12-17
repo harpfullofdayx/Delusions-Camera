@@ -104,9 +104,9 @@ fun ViewfinderGuides(
                 val center = Offset(size.width / 2f, size.height / 2f)
                 if (showCrosshair) {
                     val arm = CameraTokens.Space.md.toPx()
-                    val crosshair = Color.White.copy(alpha = 0.9f)
+                    val crosshair = CameraTokens.Palette.primary.copy(alpha = 0.9f)
                     drawLine(crosshair, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), CameraTokens.Space.xxs.toPx())
-                    drawLine(crosshair, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), 1.5.dp.toPx())
+                    drawLine(crosshair, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), CameraTokens.Space.xxs.toPx())
                     drawCircle(crosshair, CameraTokens.Space.xxs.toPx(), center)
                 }
                 if (showHorizon && hasRotationSensor) {
