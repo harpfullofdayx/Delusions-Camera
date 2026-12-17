@@ -1,5 +1,6 @@
 package com.delusions.camera.look
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -11,11 +12,13 @@ enum class ColorRange(val label: String, val centerHue: Float) {
     RED("RED", 0f), ORANGE("ORANGE", 30f), YELLOW("YELLOW", 60f), GREEN("GREEN", 120f),
     CYAN("CYAN / TURQUOISE", 180f), BLUE("BLUE", 240f), PURPLE("PURPLE", 270f), MAGENTA("MAGENTA", 315f)
 }
+@Immutable
 data class ColorRangeAdjustment(val hue: Float=0f, val saturation: Float=0f, val luminance: Float=0f) {
     fun normalized()=copy(hue=hue.coerceIn(-180f,180f),saturation=saturation.coerceIn(-1f,1f),luminance=luminance.coerceIn(-1f,1f))
     fun toJson()=JSONObject().put("hue",hue.toDouble()).put("saturation",saturation.toDouble()).put("luminance",luminance.toDouble())
     companion object { fun fromJson(o:JSONObject?)=o?.let{ColorRangeAdjustment(it.optDouble("hue",0.0).toFloat(),it.optDouble("saturation",0.0).toFloat(),it.optDouble("luminance",0.0).toFloat()).normalized()}?:ColorRangeAdjustment() }
 }
+@Immutable
 data class ColorMixerSettings(val ranges:List<ColorRangeAdjustment> = List(ColorRange.values().size){ColorRangeAdjustment()}) {
     val isDefault get()=ranges.all{it==ColorRangeAdjustment()}
     fun normalized()=copy(ranges=ColorRange.values().indices.map{ranges.getOrNull(it)?.normalized()?:ColorRangeAdjustment()})
