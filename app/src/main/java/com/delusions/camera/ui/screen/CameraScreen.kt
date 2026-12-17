@@ -16,11 +16,9 @@ import android.media.MediaActionSound
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import android.os.Build
 import android.os.Looper
-import android.provider.MediaStore
 import android.view.ViewGroup
 import android.util.Size
 import android.graphics.ImageFormat
