@@ -136,11 +136,18 @@ internal object PreviewShaders {
         if (mainEnd <= mainStart) return generated
         val prefix = generated.substring(0, mainStart)
         val body = generated.substring(mainStart, mainEnd + 1)
+        val mainSignature = "half4 main(float2 fragCoord) {"
+        val coordinateDeclaration = "float2 effectCoord = fragCoord / max(spatialScale, 0.0001);"
         val baseSample = "half4 c = sourceImage.eval(fragCoord);"
-        val protectedBody = body.replace(baseSample, "half4 c = __BASE_SAMPLE__;", ignoreCase = false)
+        val protectedBody = body
+            .replace(mainSignature, "__MAIN_SIGNATURE__")
+            .replace(coordinateDeclaration, "__EFFECT_COORD_DECLARATION__")
+            .replace(baseSample, "half4 c = __BASE_SAMPLE__;", ignoreCase = false)
         val virtualBody = protectedBody
             .replace("sourceImage.eval(", "sampleVirtual(")
             .replace("fragCoord", "effectCoord")
+            .replace("__MAIN_SIGNATURE__", mainSignature)
+            .replace("__EFFECT_COORD_DECLARATION__", coordinateDeclaration)
             .replace("half4 c = __BASE_SAMPLE__;", baseSample)
         return prefix + virtualBody + generated.substring(mainEnd + 1)
     }
