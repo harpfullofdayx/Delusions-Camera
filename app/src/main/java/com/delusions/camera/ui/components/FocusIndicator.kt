@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 
@@ -22,17 +23,17 @@ fun FocusIndicator(
     modifier: Modifier = Modifier
 ) {
     if (point == null) return
-    val diameter = with(LocalDensity.current) { 68.dp.toPx() }
+    val diameter = with(LocalDensity.current) { CameraTokens.Control.focusReticleDiameter.toPx() }
     Box(
         modifier = modifier
             .offset { IntOffset((point.x - diameter / 2f).roundToInt(), (point.y - diameter / 2f).roundToInt()) }
-            .size(68.dp)
+            .size(CameraTokens.Control.focusReticleDiameter)
     ) {
-        Canvas(Modifier.size(68.dp)) {
+        Canvas(Modifier.size(CameraTokens.Control.focusReticleDiameter)) {
             val color = Color.White
-            val stroke = 1.6.dp.toPx()
-            val inset = 3.dp.toPx()
-            val corner = 12.dp.toPx()
+            val stroke = CameraTokens.Space.xxs.toPx() * 0.8f
+            val inset = CameraTokens.Space.xs.toPx() - CameraTokens.Space.xxs.toPx() * 0.5f
+            val corner = CameraTokens.Space.md.toPx()
             val left = inset
             val top = inset
             val right = size.width - inset
@@ -46,7 +47,7 @@ fun FocusIndicator(
             drawLine(color, Offset(left, bottom), Offset(left + corner, bottom), stroke)
             drawLine(color, Offset(right - corner, bottom), Offset(right, bottom), stroke)
             drawLine(color, Offset(right, bottom - corner), Offset(right, bottom), stroke)
-            drawCircle(color, 2.dp.toPx(), Offset(size.width / 2f, size.height / 2f))
+            drawCircle(color, CameraTokens.Space.xxs.toPx(), Offset(size.width / 2f, size.height / 2f))
         }
     }
 }
