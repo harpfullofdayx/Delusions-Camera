@@ -511,7 +511,7 @@ private fun DelusionsApp() {
                 Row(
                     Modifier.fillMaxWidth().widthIn(max = 620.dp).align(Alignment.CenterHorizontally)
                         .height(CameraTokens.Control.toolDockHeight)
-                        .background(Color(0xFF101010), RoundedCornerShape(CameraTokens.Radius.panel))
+                        .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
                         .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
                         .padding(horizontal = 6.dp, vertical = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs),
@@ -832,8 +832,8 @@ private fun ToolButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(23.dp))
-        Spacer(Modifier.height(4.dp))
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(CameraTokens.Control.iconVisual))
+        Spacer(Modifier.height(CameraTokens.Space.xs))
         Text(label, color = tint, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp, maxLines = 1, softWrap = false)
     }
 }
@@ -1038,11 +1038,25 @@ private fun SettingsScreen(
             Text("GRID OPACITY · ${(gridOpacity * 100).toInt()}%", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry)
             OpticalSlider(label = "GRID OPACITY", value = gridOpacity, valueRange = 0.1f..1f, onValueChange = onGridOpacityChange)
             Text("GRID COLOR", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                 listOf(CameraTokens.Palette.primary, Color.Yellow, Color.Cyan, Color.Red).forEach { swatch ->
-                    Box(Modifier.size(30.dp).background(swatch, CircleShape)
-                        .border(if (gridColor == swatch.toArgb()) 3.dp else 1.dp, CameraTokens.Palette.primary, CircleShape)
-                        .clickable { onGridColorChange(swatch.toArgb()) })
+                    Box(
+                        Modifier.size(CameraTokens.Control.minimumTouchTarget)
+                            .clickable {
+                                LocalHapticFeedback.current.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onGridColorChange(swatch.toArgb())
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            Modifier.size(24.dp).background(swatch, RoundedCornerShape(CameraTokens.Radius.panel))
+                                .border(
+                                    if (gridColor == swatch.toArgb()) 2.dp else 1.dp,
+                                    CameraTokens.Palette.primary,
+                                    RoundedCornerShape(CameraTokens.Radius.panel)
+                                )
+                        )
+                    }
                 }
             }
         }
@@ -1410,16 +1424,16 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedRange == item
                 val color = colorFor(item)
                 Column(
-                    modifier = Modifier.width(34.dp).clickable { selectedRange = item }.padding(vertical = 2.dp),
+                    modifier = Modifier.size(CameraTokens.Control.minimumTouchTarget).clickable { selectedRange = item }.padding(vertical = CameraTokens.Space.xxs),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        Modifier.size(if (active) 23.dp else 19.dp)
+                        Modifier.size(if (active) 24.dp else 20.dp)
                             .background(color, CircleShape)
                             .then(if (active) Modifier.border(2.dp, CameraTokens.Palette.primary, CircleShape) else Modifier)
                     )
-                    Box(Modifier.width(if (active) 18.dp else 5.dp).height(2.dp).background(if (active) CameraTokens.Palette.primary else Color.Transparent, RoundedCornerShape(2.dp)))
+                    Box(Modifier.width(if (active) 18.dp else 5.dp).height(2.dp).background(if (active) CameraTokens.Palette.primary else Color.Transparent, RoundedCornerShape(CameraTokens.Radius.indicator)))
                 }
             }
         }
@@ -1430,7 +1444,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedParameter == item
                 Text(
                     item,
-                    modifier = Modifier.padding(start = 5.dp).background(if (active) CameraTokens.Palette.primary else Color(0xFF202020), RoundedCornerShape(CameraTokens.Radius.preview)).clickable { selectedParameter = item }.padding(horizontal = 8.dp, vertical = 5.dp),
+                    modifier = Modifier.padding(start = CameraTokens.Space.xs).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget).background(if (active) CameraTokens.Palette.primary else CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)).clickable { selectedParameter = item }.padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs),
                     color = if (active) Bg else Muted,
                     fontSize = CameraTokens.Type.telemetry,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
