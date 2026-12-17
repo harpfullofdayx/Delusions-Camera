@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.Color
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.roundToInt
 
