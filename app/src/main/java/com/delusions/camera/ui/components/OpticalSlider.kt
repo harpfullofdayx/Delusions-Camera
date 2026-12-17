@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -38,6 +40,7 @@ fun OpticalSlider(
     modifier: Modifier = Modifier
 ) {
     val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val haptics = LocalHapticFeedback.current
     val horizontalInsetPx = with(LocalDensity.current) { 8.dp.toPx() }
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
     val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
@@ -53,8 +56,8 @@ fun OpticalSlider(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
-             .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
+            .height(CameraTokens.Control.minimumTouchTarget)
+            .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             .clip(CircleShape)
             .semantics {
                 contentDescription = label
@@ -67,6 +70,7 @@ fun OpticalSlider(
             .pointerInput(valueRange.start, valueRange.endInclusive) {
                 detectTapGestures { point ->
                     latestOnValueChange(valueAt(point.x, size.width.toFloat()))
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
             .pointerInput(valueRange.start, valueRange.endInclusive) {
@@ -80,7 +84,7 @@ fun OpticalSlider(
                 }
             }
     ) {
-        val left = 8.dp.toPx()
+        val left = CameraTokens.Space.sm.toPx()
         val right = size.width - left
         val y = size.height / 2f
         val trackWidth = (right - left).coerceAtLeast(1f)
@@ -91,25 +95,25 @@ fun OpticalSlider(
             color = CameraTokens.Palette.hairline,
             start = Offset(left, y),
             end = Offset(right, y),
-            strokeWidth = 2.dp.toPx(),
+            strokeWidth = CameraTokens.Space.xxs.toPx(),
             cap = StrokeCap.Round
         )
         drawLine(
             color = CameraTokens.Palette.accent,
             start = Offset(left, y),
             end = Offset(activeX, y),
-            strokeWidth = 2.dp.toPx(),
+            strokeWidth = CameraTokens.Space.xxs.toPx(),
             cap = StrokeCap.Round
         )
         for (index in 0..tickCount) {
             val x = left + trackWidth * index / tickCount
             val major = index % 5 == 0
-            val halfHeight = if (major) 5.dp.toPx() else 2.dp.toPx()
+            val halfHeight = if (major) CameraTokens.Space.xs.toPx() else 2.dp.toPx()
             drawLine(
                 color = CameraTokens.Palette.secondary,
                 start = Offset(x, y - halfHeight),
                 end = Offset(x, y + halfHeight),
-                strokeWidth = if (major) 1.dp.toPx() else 0.75.dp.toPx()
+                strokeWidth = if (major) CameraTokens.Space.xxs.toPx() * 0.5f else CameraTokens.Space.xxs.toPx() * 0.375f
             )
         }
         drawCircle(
