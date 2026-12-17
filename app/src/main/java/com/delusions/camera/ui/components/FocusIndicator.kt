@@ -29,7 +29,7 @@ fun FocusIndicator(
             .size(68.dp)
     ) {
         Canvas(Modifier.size(68.dp)) {
-            val color = if (focusLocked || exposureLocked) Color(0xFFFF8A35) else Color.White
+            val color = Color.White
             val stroke = 1.6.dp.toPx()
             val inset = 3.dp.toPx()
             val corner = 12.dp.toPx()
