@@ -918,7 +918,8 @@ private fun SettingsScreen(
     onOpenDebug: () -> Unit,
     onResetDefaults: () -> Unit,
     onBack: () -> Unit
-) {
+ ) {
+    val haptics = LocalHapticFeedback.current
     var confirmReset by remember { mutableStateOf(false) }
     Column(
         Modifier.fillMaxSize().background(Bg).verticalScroll(rememberScrollState())
@@ -1043,7 +1044,7 @@ private fun SettingsScreen(
                     Box(
                         Modifier.size(CameraTokens.Control.minimumTouchTarget)
                             .clickable {
-                                LocalHapticFeedback.current.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onGridColorChange(swatch.toArgb())
                             },
                         contentAlignment = Alignment.Center
