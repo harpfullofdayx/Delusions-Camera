@@ -125,7 +125,8 @@ object LookPhotoProcessor {
                     if (adjustments.sharpness > 0f) {
                         val sharpened = GpuLookRenderer.render(
                             firstPass,
-                            GpuLookRenderer.sharpenShader(adjustments.sharpness)
+                            GpuLookRenderer.sharpenShader(adjustments.sharpness),
+                            spatialScale
                         )
                         firstPass.recycle()
                         finalPass = sharpened
