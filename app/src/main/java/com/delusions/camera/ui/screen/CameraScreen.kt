@@ -337,7 +337,7 @@ fun CameraScreen(
         cameraState.focusTap = null
     }
 
-    LaunchedEffect(cameraState.focusTap, focusLocked, exposureLocked) {
+    LaunchedEffect(cameraState.focusTap) {
         if (cameraState.focusTap != null) {
             delay(1200)
             cameraState.focusTap = null
