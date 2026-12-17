@@ -8,9 +8,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Single source of truth for the DELUSIONS optical-hardware interface.
- *
- * Keep screen-level styling in these tokens. Do not introduce one-off colors,
- * type sizes, spacing values, or radii inside composables.
+ * Screen composables should use these tokens instead of local visual constants.
  */
 object CameraTokens {
     object Palette {
@@ -20,12 +18,14 @@ object CameraTokens {
         val surfaceRaised = Color(0xFF191919)
         val hudSurface = Color(0xD90E0E0E)
         val primary = Color(0xFFECECEC)
-        val secondary = Color(0xFF888888)
+        val secondary = Color(0xFF6E6E73)
         val hairline = Color.White.copy(alpha = 0.14f)
-        val accent = Color(0xFFF2F2F2)
+        val accent = Color(0xFFECECEC)
         val darkAccentContent = Color(0xFF080808)
-        val scrim = Color(0x99000000)
-        val danger = Color(0xFFE52525)
+        val scrim = Color(0xB3050505)
+        val danger = Color(0xFFECECEC)
+        val warning = Color(0xFFBDBDBD)
+        val performance = Color(0xFF9A9A9A)
     }
 
     object Space {
@@ -57,12 +57,17 @@ object CameraTokens {
         val indicator: Dp = 2.dp
         val panel: Dp = 6.dp
         val preview: Dp = 8.dp
+        val capsule: Dp = 2.dp
     }
 
     object Control {
         val minimumTouchTarget: Dp = 48.dp
         val shutterDiameter: Dp = 76.dp
         val compactShutterDiameter: Dp = 68.dp
+        val toolDockHeight: Dp = 64.dp
+        val headerHeight: Dp = 40.dp
+        val iconVisual: Dp = 20.dp
+        val iconButton: Dp = 48.dp
         val bottomDeckFraction = 0.33f
     }
 }
