@@ -18,8 +18,6 @@ import kotlin.math.roundToInt
 @Composable
 fun FocusIndicator(
     point: Offset?,
-    focusLocked: Boolean,
-    exposureLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
     if (point == null) return
