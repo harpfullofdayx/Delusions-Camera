@@ -65,6 +65,7 @@ object PreviewEffects {
             val effect = if (adjustments.sharpness > 0f) {
                 val sharpen = RuntimeShader(GpuLookRenderer.sharpenShader(adjustments.sharpness))
                 sharpen.setFloatUniform("resolution", width, height)
+                sharpen.setFloatUniform("spatialScale", 1f)
                 activeShaders.add(sharpen)
                 val sharpenEffect = RenderEffect.createRuntimeShaderEffect(sharpen, "sourceImage")
                 RenderEffect.createChainEffect(sharpenEffect, lookEffect)
