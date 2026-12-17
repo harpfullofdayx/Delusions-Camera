@@ -1549,211 +1549,59 @@ private fun LooksScreen(
     onSelect: (Look) -> Unit,
     onBack: () -> Unit
 ) {
-    val context = LocalContext.current
-    val favoritesPrefs = remember(context) {
-        context.getSharedPreferences("delusions_look_catalog", Context.MODE_PRIVATE)
+    var selectedCategory by remember { mutableStateOf(current.category) }
+    val looks = remember(selectedCategory) {
+        Look.catalogLooks.filter { it.category == selectedCategory }
     }
-    var selectedCategory by remember { mutableStateOf<LookCategory?>(null) }
-    var favoritesOnly by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    var favorites by remember {
-        mutableStateOf(favoritesPrefs.getStringSet("favorite_looks", emptySet())?.toSet() ?: emptySet())
-    }
-    val looks = remember(selectedCategory, favoritesOnly, favorites, query) {
-        Look.catalogLooks.filter { look ->
-            (selectedCategory == null || look.category == selectedCategory) &&
-                (!favoritesOnly || look.name in favorites) &&
-                (query.isBlank() || look.label.contains(query, ignoreCase = true) ||
-                    look.name.contains(query, ignoreCase = true))
-        }
-    }
-
+    LaunchedEffect(current) { selectedCategory = current.category }
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "LOOK MATRIX",
-                    color = CameraTokens.Palette.primary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.2.sp
-                )
-                Text(
-                    "${looks.size} AVAILABLE · ACTIVE ${current.label.uppercase()}",
-                    color = CameraTokens.Palette.secondary,
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-            Text(
-                "DONE",
-                color = CameraTokens.Palette.primary,
-                fontSize = 10.sp,
-                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                    .clickable(onClick = onBack)
-                    .wrapContentHeight(Alignment.CenterVertically),
-                fontFamily = FontFamily.Monospace
-            )
-        }
-
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                .background(CameraTokens.Palette.surface, RoundedCornerShape(6.dp))
-                .border(1.dp, CameraTokens.Palette.hairline, RoundedCornerShape(6.dp)),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("⌕", color = CameraTokens.Palette.secondary, fontSize = 18.sp, modifier = Modifier.padding(start = 10.dp))
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 10.dp),
-                singleLine = true,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    color = CameraTokens.Palette.primary,
-                    fontSize = 11.sp,
-                    fontFamily = FontFamily.Monospace
-                ),
-                decorationBox = { inner ->
-                    if (query.isEmpty()) {
-                        Text("SEARCH LOOKS", color = CameraTokens.Palette.secondary, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                    }
-                    inner()
-                }
-            )
-            if (query.isNotEmpty()) {
-                Text(
-                    "×",
-                    color = CameraTokens.Palette.secondary,
-                    fontSize = 18.sp,
-                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                        .clickable { query = "" }
-                        .wrapContentHeight(Alignment.CenterVertically)
-                )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("LOOKS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(current.label.uppercase(), color = Muted, fontSize = 11.sp, maxLines = 1)
+                TextButton(onClick = onBack, contentPadding = PaddingValues(start = 9.dp, end = 0.dp, top = 0.dp, bottom = 0.dp)) { Text("DONE", color = Color.White, fontSize = 12.sp) }
             }
         }
-
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            val filters = listOf("ALL", "FAV ★") + LookCategory.values().map { it.label.uppercase() }
-            filters.forEachIndexed { index, label ->
-                val isFavoriteFilter = index == 1
-                val category = if (index >= 2) LookCategory.values()[index - 2] else null
-                val active = if (isFavoriteFilter) favoritesOnly
-                    else !favoritesOnly && selectedCategory == category
-                Column(
-                    Modifier.sizeIn(minWidth = 48.dp, minHeight = 40.dp).clickable {
-                        if (isFavoriteFilter) {
-                            favoritesOnly = !favoritesOnly
-                            selectedCategory = null
-                        } else {
-                            favoritesOnly = false
-                            selectedCategory = category
-                        }
-                    }.padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
+            items(LookCategory.values().toList(), key = { it.name }) { category ->
+                val active = category == selectedCategory
+                Surface(
+                    onClick = { selectedCategory = category },
+                    color = if (active) Accent else Chip,
+                    contentColor = if (active) OnAccent else Color(0xFF999999),
+                    shape = RoundedCornerShape(12.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(
-                        label,
-                        color = if (active) CameraTokens.Palette.primary else CameraTokens.Palette.secondary,
-                        fontSize = 9.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        fontFamily = FontFamily.Monospace,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Box(
-                        Modifier.width(if (active) 18.dp else 4.dp).height(2.dp)
-                            .background(if (active) CameraTokens.Palette.accent else Color.Transparent)
-                    )
+                    Text(category.label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = 12.sp, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
-
-        QuickLookDial(
-            looks = Look.catalogLooks,
-            selected = current,
-            onSelect = onSelect
-        )
-
-        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-            columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 232.dp),
-            contentPadding = PaddingValues(bottom = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(looks, key = { it.name }) { look ->
                 val active = look == current
-                val favorite = look.name in favorites
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                        .background(
-                            if (active) CameraTokens.Palette.surfaceRaised else CameraTokens.Palette.surface,
-                            RoundedCornerShape(6.dp)
-                        )
-                        .border(
-                            1.dp,
-                            if (active) CameraTokens.Palette.accent else CameraTokens.Palette.hairline,
-                            RoundedCornerShape(6.dp)
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    onClick = {
+                        selectedCategory = look.category
+                        onSelect(look)
+                    },
+                    color = if (active) Accent else Chip,
+                    contentColor = if (active) OnAccent else Color(0xFFBBBBBB),
+                    shape = RoundedCornerShape(15.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Column(
-                        Modifier.weight(1f).heightIn(min = 56.dp)
-                            .clickable { onSelect(look) }
-                            .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            look.label.uppercase(),
-                            color = if (active) CameraTokens.Palette.primary else CameraTokens.Palette.primary.copy(alpha = 0.82f),
-                            fontSize = 9.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
-                        )
-                        Text(
-                            look.category.label.uppercase(),
-                            color = CameraTokens.Palette.secondary,
-                            fontSize = 8.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1
-                        )
-                    }
-                    Text(
-                        if (favorite) "★" else "☆",
-                        color = if (favorite) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                            .clickable {
-                                favorites = if (favorite) favorites - look.name else favorites + look.name
-                                favoritesPrefs.edit().putStringSet("favorite_looks", favorites).apply()
-                            }.wrapContentHeight(Alignment.CenterVertically)
-                    )
+                    Text(look.label.uppercase(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), fontSize = 12.sp, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
-        }
-        if (looks.isEmpty()) {
-            Text(
-                if (favoritesOnly) "NO FAVORITE LOOKS YET" else "NO MATCHING LOOKS",
-                color = CameraTokens.Palette.secondary,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
         }
     }
 }
