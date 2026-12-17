@@ -101,7 +101,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Observer
-import com.delusions.camera.ui.theme.DarkroomPalette
 import com.delusions.camera.look.Look
 import com.delusions.camera.look.LookCategory
 import com.delusions.camera.look.ColorRange
@@ -1065,8 +1064,8 @@ private fun SettingsScreen(
         SettingToggle("HORIZON LEVEL", "Sensor-based roll indicator · availability depends on device sensors", showHorizon, onHorizonChange)
 
         SettingsSectionTitle("DIAGNOSTICS")
-        OutlinedButton(onClick = onOpenDebug, modifier = Modifier.fillMaxWidth()) { Text("OPEN DEBUG CONSOLE") }
-        OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("RESET ALL SETTINGS TO DEFAULTS") }
+        OutlinedButton(onClick = onOpenDebug, modifier = Modifier.fillMaxWidth().heightIn(min = CameraTokens.Control.minimumTouchTarget)) { Text("OPEN DEBUG CONSOLE") }
+        OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth().heightIn(min = CameraTokens.Control.minimumTouchTarget)) { Text("RESET ALL SETTINGS TO DEFAULTS") }
         if (confirmReset) {
             AlertDialog(
                 onDismissRequest = { confirmReset = false },
@@ -1326,9 +1325,10 @@ private fun ImageControlScreen(
                 val active = selected == parameter
                 Surface(
                     onClick = { selected = parameter },
+                    modifier = Modifier.heightIn(min = CameraTokens.Control.minimumTouchTarget),
                     color = if (active) Accent else Chip,
                     contentColor = if (active) OnAccent else CameraTokens.Palette.secondary,
-                    shape = RoundedCornerShape(CameraTokens.Radius.preview),
+                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
                     Text(parameter.uppercase(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
@@ -1568,6 +1568,7 @@ private fun LooksScreen(
     onSelect: (Look) -> Unit,
     onBack: () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     var selectedCategory by remember { mutableStateOf(current.category) }
     val looks = remember(selectedCategory) {
         Look.catalogLooks.filter { it.category == selectedCategory }
@@ -1592,13 +1593,14 @@ private fun LooksScreen(
             items(LookCategory.values().toList(), key = { it.name }) { category ->
                 val active = category == selectedCategory
                 Surface(
-                    onClick = { selectedCategory = category },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedCategory = category },
+                    modifier = Modifier.heightIn(min = CameraTokens.Control.minimumTouchTarget),
                     color = if (active) Accent else Chip,
                     contentColor = if (active) OnAccent else CameraTokens.Palette.secondary,
-                    shape = RoundedCornerShape(CameraTokens.Radius.preview),
+                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(category.label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(category.label, modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
@@ -1610,15 +1612,17 @@ private fun LooksScreen(
                 val active = look == current
                 Surface(
                     onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         selectedCategory = look.category
                         onSelect(look)
                     },
+                    modifier = Modifier.heightIn(min = CameraTokens.Control.minimumTouchTarget),
                     color = if (active) Accent else Chip,
                     contentColor = if (active) OnAccent else CameraTokens.Palette.secondary,
                     shape = RoundedCornerShape(CameraTokens.Radius.preview),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(look.label.uppercase(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(look.label.uppercase(), modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
