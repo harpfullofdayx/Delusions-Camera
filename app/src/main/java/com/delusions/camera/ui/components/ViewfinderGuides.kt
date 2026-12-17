@@ -97,22 +97,22 @@ fun ViewfinderGuides(
                     val thirdH = size.height / 3f
                     val guide = gridColor.copy(alpha = gridOpacity.coerceIn(0f, 1f))
                     for (i in 1..2) {
-                        drawLine(guide, Offset(thirdW * i, 0f), Offset(thirdW * i, size.height), strokeWidth = 1.dp.toPx())
+                        drawLine(guide, Offset(thirdW * i, 0f), Offset(thirdW * i, size.height), strokeWidth = CameraTokens.Space.xxs.toPx() * 0.5f)
                         drawLine(guide, Offset(0f, thirdH * i), Offset(size.width, thirdH * i), strokeWidth = 1.dp.toPx())
                     }
                 }
                 val center = Offset(size.width / 2f, size.height / 2f)
                 if (showCrosshair) {
-                    val arm = 12.dp.toPx()
+                    val arm = CameraTokens.Space.md.toPx()
                     val crosshair = Color.White.copy(alpha = 0.9f)
                     drawLine(crosshair, Offset(center.x - arm, center.y), Offset(center.x + arm, center.y), 1.5.dp.toPx())
                     drawLine(crosshair, Offset(center.x, center.y - arm), Offset(center.x, center.y + arm), 1.5.dp.toPx())
-                    drawCircle(crosshair, 2.dp.toPx(), center)
+                    drawCircle(crosshair, CameraTokens.Space.xxs.toPx(), center)
                 }
                 if (showHorizon && hasRotationSensor) {
                     val dx = cos(horizonRoll) * size.width * 0.42f
                     val dy = sin(horizonRoll) * size.width * 0.42f
-                    drawLine(Color(0xFFB8E6FF), Offset(center.x - dx, center.y + dy),
+                    drawLine(CameraTokens.Palette.primary, Offset(center.x - dx, center.y + dy),
                         Offset(center.x + dx, center.y - dy), 2.dp.toPx())
                 }
             }
@@ -121,11 +121,11 @@ fun ViewfinderGuides(
             Text(
                 "HORIZON SENSOR UNAVAILABLE",
                 color = Color.White,
-                fontSize = 9.sp,
+                fontSize = CameraTokens.Type.micro,
                 modifier = Modifier.align(Alignment.TopCenter)
-                    .padding(8.dp)
-                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(5.dp))
-                    .padding(5.dp)
+                    .padding(CameraTokens.Space.sm)
+                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.indicator))
+                    .padding(CameraTokens.Space.xs)
             )
         }
     }
