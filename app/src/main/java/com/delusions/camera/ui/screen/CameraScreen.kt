@@ -6,7 +6,6 @@ import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
-import com.delusions.camera.ui.components.FocusExposureLockControls
 import com.delusions.camera.ui.components.CameraControlDeck
 import androidx.compose.ui.geometry.Offset
 import android.Manifest
@@ -328,36 +327,6 @@ fun CameraScreen(
             focusLocked = focusLocked,
             exposureLocked = exposureLocked
         )
-        FocusExposureLockControls(
-            focusLocked = focusLocked,
-            exposureLocked = exposureLocked,
-            enabled = camera != null && lastFocusOffset != null,
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-            onFocusLock = {
-                val cam = camera
-                val view = previewView
-                val offset = lastFocusOffset
-                if (cam != null && view != null && offset != null) {
-                    val next = !focusLocked
-                    if (applyMeteringLocks(next, exposureLocked)) {
-                        focusLocked = next
-                        cameraState.focusTap = offset
-                    }
-                }
-            },
-            onExposureLock = {
-                val next = !exposureLocked
-                if (applyMeteringLocks(focusLocked, next)) exposureLocked = next
-            },
-            onCombinedLock = {
-                val next = !(focusLocked && exposureLocked)
-                if (applyMeteringLocks(next, next)) {
-                    focusLocked = next
-                    exposureLocked = next
-                }
-            }
-        )
-
         if (cameraState.hasFlash) {
             IconButton(
                 onClick = { cameraState.flash = cameraState.flash.next() },
