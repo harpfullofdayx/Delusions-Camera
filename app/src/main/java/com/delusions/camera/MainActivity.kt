@@ -1229,7 +1229,7 @@ private fun SettingsSectionTitle(title: String) {
 @Composable
 private fun SettingsInfoRow(label: String, value: String, detail: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
             Text(label, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             Text(detail, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
@@ -1524,7 +1524,7 @@ private fun ProfilesScreen(
             )
             Button(onClick = { if (name.isNotBlank()) onSave(name.trim()); name = "" }, contentPadding = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)) { Text("SAVE", fontSize = CameraTokens.Type.telemetry) }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
             OutlinedButton(
                 onClick = onExport,
                 modifier = Modifier.weight(1f).heightIn(min = CameraTokens.Control.minimumTouchTarget),
@@ -1544,7 +1544,7 @@ private fun ProfilesScreen(
                     Column(
                         Modifier.width(CameraTokens.Control.profileCardWidth).background(CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.preview))
                             .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.preview)).padding(CameraTokens.Space.sm),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
                     ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
