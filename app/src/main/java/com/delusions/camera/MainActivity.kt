@@ -6,7 +6,6 @@ import com.delusions.camera.ui.components.OpticalToggle
 import com.delusions.camera.ui.components.OpticalSlider
 import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
-import com.delusions.camera.ui.components.FocusExposureLockControls
 import com.delusions.camera.ui.components.CameraControlDeck
 import com.delusions.camera.ui.screen.CameraScreen
 import androidx.compose.ui.geometry.Offset
