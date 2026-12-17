@@ -46,7 +46,7 @@ fun CameraControlDeck(
         }
         Box(contentAlignment = Alignment.Center) { shutter() }
         Box(
-            Modifier.size(48.dp).background(
+            Modifier.size(CameraTokens.Control.iconButton).background(
                 if (falseColorEnabled && falseColorSupported) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 CircleShape
             ).clickable(enabled = falseColorSupported) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onFalseColorToggle() },
@@ -54,7 +54,7 @@ fun CameraControlDeck(
         ) {
             Text(
                 "FC",
-                color = if (!falseColorSupported) CameraTokens.Palette.secondary else if (falseColorEnabled) Color.Black else CameraTokens.Palette.primary,
+                color = if (!falseColorSupported) CameraTokens.Palette.secondary else if (falseColorEnabled) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
                 fontSize = CameraTokens.Type.telemetry
             )
         }
