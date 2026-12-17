@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 
 import android.Manifest
 import android.content.ContentValues
@@ -837,7 +838,7 @@ private fun ToolButton(
     ) {
         Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(CameraTokens.Control.iconVisual))
         Spacer(Modifier.height(CameraTokens.Space.xs))
-        Text(label, color = tint, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.telemetryTracking, maxLines = 1, softWrap = false)
+        Text(label, color = tint, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.telemetryTracking, maxLines = 1, softWrap = false)
     }
 }
 
@@ -851,7 +852,7 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier, 
             .padding(CameraTokens.Space.sm)
     ) {
         Text(value, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
-        Text(label, color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
+        Text(label, color = Muted, fontSize = CameraTokens.Type.section, letterSpacing = CameraTokens.Type.sectionTracking)
     }
 }
 
@@ -1220,7 +1221,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
 private fun SettingsSectionTitle(title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
         Spacer(Modifier.height(CameraTokens.Space.xs))
-        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
+        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
         Divider(color = Hairline)
     }
 }
@@ -1229,7 +1230,7 @@ private fun SettingsSectionTitle(title: String) {
 private fun SettingsInfoRow(label: String, value: String, detail: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
+            Text(label, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             Text(detail, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         Text(value, color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
@@ -1294,7 +1295,8 @@ private fun ImageControlScreen(
     onChange: (ImageAdjustments) -> Unit,
     onReset: () -> Unit,
     onBack: () -> Unit
-) {
+ ) {
+    val haptics = LocalHapticFeedback.current
     val parameters = listOf("Exposure", "Contrast", "Saturation", "Temperature", "Tint", "Highlights", "Shadows", "Sharpness", "Grain", "Vignette")
     var selected by remember { mutableStateOf("Exposure") }
     val current = when (selected) {
@@ -1331,7 +1333,7 @@ private fun ImageControlScreen(
             parameters.forEach { parameter ->
                 val active = selected == parameter
                 Surface(
-                    onClick = { selected = parameter },
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selected = parameter },
                     modifier = Modifier.heightIn(min = CameraTokens.Control.minimumTouchTarget),
                     color = if (active) Accent else Chip,
                     contentColor = if (active) OnAccent else CameraTokens.Palette.secondary,
@@ -1433,7 +1435,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedRange == item
                 val color = colorFor(item)
                 Column(
-                    modifier = Modifier.size(CameraTokens.Control.minimumTouchTarget).clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedRange = item }.padding(vertical = CameraTokens.Space.xxs),
+                    modifier = Modifier.size(CameraTokens.Control.minimumTouchTarget).semantics { contentDescription = item.label; role = Role.Button }.clickable(role = Role.Button) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedRange = item }.padding(vertical = CameraTokens.Space.xxs),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1453,7 +1455,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedParameter == item
                 Text(
                     item,
-                    modifier = Modifier.padding(start = CameraTokens.Space.xs).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget).background(if (active) CameraTokens.Palette.primary else CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)).clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedParameter = item }.padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs),
+                    modifier = Modifier.padding(start = CameraTokens.Space.xs).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget).background(if (active) CameraTokens.Palette.primary else CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)).clickable(role = Role.Button) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedParameter = item }.padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs),
                     color = if (active) Bg else Muted,
                     fontSize = CameraTokens.Type.telemetry,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
