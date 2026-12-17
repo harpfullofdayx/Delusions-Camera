@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import com.delusions.camera.ui.theme.CameraTokens
 
 @Composable
@@ -30,14 +32,15 @@ fun CameraControlDeck(
     modifier: Modifier = Modifier,
     shutter: @Composable () -> Unit
 ) {
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
-            modifier = Modifier.size(48.dp).background(CameraTokens.Palette.surfaceRaised, CircleShape),
-            onClick = onSwitchCamera
+            modifier = Modifier.size(CameraTokens.Control.iconButton).background(CameraTokens.Palette.surfaceRaised, CircleShape),
+            onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSwitchCamera() }
         ) {
             Icon(Icons.Default.FlipCameraAndroid, contentDescription = "Switch camera", tint = CameraTokens.Palette.primary)
         }
@@ -46,13 +49,13 @@ fun CameraControlDeck(
             Modifier.size(48.dp).background(
                 if (falseColorEnabled && falseColorSupported) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 CircleShape
-            ).clickable(enabled = falseColorSupported, onClick = onFalseColorToggle),
+            ).clickable(enabled = falseColorSupported) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onFalseColorToggle() },
             contentAlignment = Alignment.Center
         ) {
             Text(
                 "FC",
                 color = if (!falseColorSupported) CameraTokens.Palette.secondary else if (falseColorEnabled) Color.Black else CameraTokens.Palette.primary,
-                fontSize = 14.sp
+                fontSize = CameraTokens.Type.telemetry
             )
         }
     }
