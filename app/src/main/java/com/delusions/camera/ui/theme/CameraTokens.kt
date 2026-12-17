@@ -20,10 +20,10 @@ object CameraTokens {
         val surfaceRaised = Color(0xFF191919)
         val hudSurface = Color(0xD90E0E0E)
         val primary = Color(0xFFECECEC)
-        val secondary = Color(0xFF6E6E73)
+        val secondary = Color(0xFF888888)
         val hairline = Color.White.copy(alpha = 0.14f)
-        val accent = Color(0xFFFF5500)
-        val darkAccentContent = Color(0xFF050505)
+        val accent = Color(0xFFF2F2F2)
+        val darkAccentContent = Color(0xFF080808)
         val scrim = Color(0x99000000)
         val danger = Color(0xFFE52525)
     }
