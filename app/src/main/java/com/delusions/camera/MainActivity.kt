@@ -656,12 +656,12 @@ private fun DelusionsApp() {
                     Modifier.fillMaxWidth().widthIn(max = CameraTokens.Control.sheetMaxWidth)
                         .heightIn(max = this@BoxWithConstraints.maxHeight * 0.72f).align(Alignment.BottomCenter).padding(bottom = CameraTokens.Space.sm)
                         .background(CameraTokens.Palette.hudSurface, RoundedCornerShape(topStart = CameraTokens.Radius.panel, topEnd = CameraTokens.Radius.panel))
-                        .border(1.dp, CameraTokens.Palette.primary.copy(alpha = 0.10f), RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp))
+                        .border(1.dp, CameraTokens.Palette.primary.copy(alpha = 0.10f), RoundedCornerShape(topStart = CameraTokens.Radius.panel, topEnd = CameraTokens.Radius.panel))
                         .verticalScroll(rememberScrollState())
                         .padding(top = CameraTokens.Space.sm, bottom = CameraTokens.Space.md),
                     verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
                 ) {
-                    Box(Modifier.width(32.dp).height(CameraTokens.Space.xs).align(Alignment.CenterHorizontally).background(CameraTokens.Palette.secondary, RoundedCornerShape(CameraTokens.Radius.panel)))
+                    Box(Modifier.width(CameraTokens.Control.sheetHandleWidth).height(CameraTokens.Space.xs).align(Alignment.CenterHorizontally).background(CameraTokens.Palette.secondary, RoundedCornerShape(CameraTokens.Radius.panel)))
                     when {
                         showColorMixer -> ColorMixerScreen(value = adjustments.colorMixer, onChange = { adjustments = adjustments.copy(colorMixer = it) }, onBack = { showColorMixer = false })
                         showLooks -> LooksScreen(
@@ -983,7 +983,7 @@ private fun SettingsScreen(
                     shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = CameraTokens.Palette.primary),
                     border = androidx.compose.foundation.BorderStroke(1.dp, CameraTokens.Palette.hairline),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
                 ) { Text(selectedResolution, fontSize = CameraTokens.Type.telemetry) }
                 DropdownMenu(
                     expanded = resolutionMenuExpanded,
@@ -1008,7 +1008,7 @@ private fun SettingsScreen(
             Text("Options are discovered from this camera's advertised JPEG sizes. CameraX confirms the selected size when binding; unsupported combinations fall back to AUTO and report the actual size.", color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         if (photoFormat != "PNG") {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(if (photoFormat == "HEIF") "HEIF QUALITY" else "JPEG QUALITY", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
                     Text("$jpegQuality%", color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
@@ -1083,7 +1083,7 @@ private fun SettingsScreen(
                 dismissButton = { OpticalTextButton(onClick = { confirmReset = false }) { Text("CANCEL") } }
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(CameraTokens.Space.sm))
     }
 }
 
@@ -1145,7 +1145,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
             }
             Text(DebugLog.deviceSummary(), color = Muted, fontSize = CameraTokens.Type.micro)
         }
-        Text("DIAGNOSTIC CATEGORIES", color = Muted, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+        Text("DIAGNOSTIC CATEGORIES", color = Muted, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.telemetryTracking)
         SettingToggle("PIPELINE", "Capture stages, queues and processing flow", profilingOptions.pipeline) {
             updateProfilingOptions(profilingOptions.copy(pipeline = it))
         }
@@ -1156,7 +1156,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
             updateProfilingOptions(profilingOptions.copy(pixelTrace = it))
         }
         if (profilingOptions.pixelTrace) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                 OutlinedTextField(
                     value = if (profilingOptions.tracePixelX < 0) "" else profilingOptions.tracePixelX.toString(),
                     onValueChange = { value ->
@@ -1202,7 +1202,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
             Text("NO LOG ENTRIES", color = Muted, fontSize = CameraTokens.Type.telemetry, modifier = Modifier.padding(vertical = CameraTokens.Space.xl))
         } else {
             visible.asReversed().forEach { entry ->
-                Column(Modifier.fillMaxWidth().background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview)).padding(9.dp), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
+                Column(Modifier.fillMaxWidth().background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview)).padding(CameraTokens.Space.sm), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm), verticalAlignment = Alignment.CenterVertically) {
                         val tint = when (entry.level) { DebugLevel.ERROR -> CameraTokens.Palette.primary; DebugLevel.WARN -> CameraTokens.Palette.warning; DebugLevel.PERF -> CameraTokens.Palette.performance; else -> CameraTokens.Palette.secondary }
                         Text(entry.level.name, color = tint, fontSize = CameraTokens.Type.micro, fontWeight = FontWeight.Bold)
@@ -1440,11 +1440,11 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
-                        Modifier.size(if (active) 24.dp else 20.dp)
+                        Modifier.size(if (active) CameraTokens.Control.gridSwatch else CameraTokens.Control.colorSwatchInactive)
                             .background(color, RoundedCornerShape(CameraTokens.Radius.panel))
                             .then(if (active) Modifier.border(2.dp, CameraTokens.Palette.primary, RoundedCornerShape(CameraTokens.Radius.panel)) else Modifier)
                     )
-                    Box(Modifier.width(if (active) 18.dp else 5.dp).height(2.dp).background(if (active) CameraTokens.Palette.primary else Color.Transparent, RoundedCornerShape(CameraTokens.Radius.indicator)))
+                    Box(Modifier.width(if (active) CameraTokens.Control.colorRangeMarkActive else CameraTokens.Control.colorRangeMarkInactive).height(CameraTokens.Control.colorRangeMarkHeight).background(if (active) CameraTokens.Palette.primary else Color.Transparent, RoundedCornerShape(CameraTokens.Radius.indicator)))
                 }
             }
         }
@@ -1547,7 +1547,7 @@ private fun ProfilesScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
                                 Text(profile.name, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
                                 Text(profile.look.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1)
                             }

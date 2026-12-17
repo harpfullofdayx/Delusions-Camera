@@ -76,6 +76,11 @@ object CameraTokens {
         val toggleTrackHeight: Dp = 24.dp
         val toggleKnobRadius: Dp = 8.dp
         val gridSwatch: Dp = 24.dp
+        val colorSwatchInactive: Dp = 20.dp
+        val colorRangeMarkActive: Dp = 16.dp
+        val colorRangeMarkInactive: Dp = 4.dp
+        val colorRangeMarkHeight: Dp = 2.dp
+        val sheetHandleWidth: Dp = 32.dp
         val viewfinderMaxWidth: Dp = 900.dp
         val sheetMaxWidth: Dp = 760.dp
         val toolDockMaxWidth: Dp = 620.dp
