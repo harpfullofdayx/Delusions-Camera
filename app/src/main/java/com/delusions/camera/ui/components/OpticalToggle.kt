@@ -32,9 +32,9 @@ fun OpticalToggle(
     ) {
         Canvas(Modifier.size(width = 40.dp, height = 32.dp)) {
             val left = CameraTokens.Space.xs.toPx()
-            val top = 6.dp.toPx()
+            val top = CameraTokens.Space.xs.toPx()
             val trackWidth = 32.dp.toPx()
-            val trackHeight = 20.dp.toPx()
+            val trackHeight = 24.dp.toPx()
             drawRoundRect(
                 color = if (checked) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 topLeft = Offset(left, top),
@@ -50,9 +50,9 @@ fun OpticalToggle(
             )
             drawCircle(
                 color = if (checked) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
-                radius = 7.dp.toPx(),
+                radius = CameraTokens.Space.sm.toPx(),
                 center = Offset(
-                    x = if (checked) left + trackWidth - 10.dp.toPx() else left + 10.dp.toPx(),
+                    x = if (checked) left + trackWidth - CameraTokens.Space.sm.toPx() else left + 10.dp.toPx(),
                     y = top + trackHeight / 2f
                 )
             )
