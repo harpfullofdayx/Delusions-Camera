@@ -278,7 +278,7 @@ fun CameraScreen(
             factory = { ctx ->
                 PreviewView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    scaleType = PreviewView.ScaleType.FIT_CENTER
                     // COMPATIBLE (TextureView) is required: the preview RenderEffect does not work on a SurfaceView.
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -349,7 +349,7 @@ fun CameraScreen(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
                 color = Color.White, fontSize = CameraTokens.Type.telemetry,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
-                    .background(CameraTokens.Palette.scrim.copy(alpha = 0.6f), RoundedCornerShape(CameraTokens.Radius.preview))
+                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.preview))
                     .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
                     .clickable {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
