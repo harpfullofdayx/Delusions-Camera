@@ -1387,6 +1387,7 @@ private fun AdjustmentSlider(
 
 @Composable
 private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings, onChange: (com.delusions.camera.look.ColorMixerSettings) -> Unit, onBack: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     var selectedRange by remember { mutableStateOf(ColorRange.RED) }
     var selectedParameter by remember { mutableStateOf("SATURATION") }
     fun colorFor(range: ColorRange) = when (range) {
@@ -1425,14 +1426,14 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedRange == item
                 val color = colorFor(item)
                 Column(
-                    modifier = Modifier.size(CameraTokens.Control.minimumTouchTarget).clickable { selectedRange = item }.padding(vertical = CameraTokens.Space.xxs),
+                    modifier = Modifier.size(CameraTokens.Control.minimumTouchTarget).clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedRange = item }.padding(vertical = CameraTokens.Space.xxs),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Box(
                         Modifier.size(if (active) 24.dp else 20.dp)
-                            .background(color, CircleShape)
-                            .then(if (active) Modifier.border(2.dp, CameraTokens.Palette.primary, CircleShape) else Modifier)
+                            .background(color, RoundedCornerShape(CameraTokens.Radius.panel))
+                            .then(if (active) Modifier.border(2.dp, CameraTokens.Palette.primary, RoundedCornerShape(CameraTokens.Radius.panel)) else Modifier)
                     )
                     Box(Modifier.width(if (active) 18.dp else 5.dp).height(2.dp).background(if (active) CameraTokens.Palette.primary else Color.Transparent, RoundedCornerShape(CameraTokens.Radius.indicator)))
                 }
@@ -1445,7 +1446,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
                 val active = selectedParameter == item
                 Text(
                     item,
-                    modifier = Modifier.padding(start = CameraTokens.Space.xs).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget).background(if (active) CameraTokens.Palette.primary else CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)).clickable { selectedParameter = item }.padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs),
+                    modifier = Modifier.padding(start = CameraTokens.Space.xs).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget).background(if (active) CameraTokens.Palette.primary else CameraTokens.Palette.surfaceRaised, RoundedCornerShape(CameraTokens.Radius.panel)).clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); selectedParameter = item }.padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs),
                     color = if (active) Bg else Muted,
                     fontSize = CameraTokens.Type.telemetry,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
