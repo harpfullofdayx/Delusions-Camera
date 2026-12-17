@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.delusions.camera.ui.theme.CameraTokens
@@ -30,7 +31,7 @@ fun FocusIndicator(
             .size(CameraTokens.Control.focusReticleDiameter)
     ) {
         Canvas(Modifier.size(CameraTokens.Control.focusReticleDiameter)) {
-            val color = Color.White
+            val color = CameraTokens.Palette.primary
             val stroke = CameraTokens.Space.xxs.toPx() * 0.8f
             val inset = CameraTokens.Space.xs.toPx() - CameraTokens.Space.xxs.toPx() * 0.5f
             val corner = CameraTokens.Space.md.toPx()
