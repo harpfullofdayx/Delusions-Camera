@@ -30,11 +30,11 @@ fun OpticalToggle(
             .toggleable(value = checked, role = Role.Switch, onValueChange = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onCheckedChange(it) }),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(width = 40.dp, height = 32.dp)) {
+        Canvas(Modifier.size(width = CameraTokens.Control.toggleWidth, height = CameraTokens.Control.toggleHeight)) {
             val left = CameraTokens.Space.xs.toPx()
             val top = CameraTokens.Space.xs.toPx()
-            val trackWidth = 32.dp.toPx()
-            val trackHeight = 24.dp.toPx()
+            val trackWidth = CameraTokens.Control.toggleTrackWidth.toPx()
+            val trackHeight = CameraTokens.Control.toggleTrackHeight.toPx()
             drawRoundRect(
                 color = if (checked) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 topLeft = Offset(left, top),
@@ -50,9 +50,9 @@ fun OpticalToggle(
             )
             drawCircle(
                 color = if (checked) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
-                radius = CameraTokens.Space.sm.toPx(),
+                radius = CameraTokens.Control.toggleKnobRadius.toPx(),
                 center = Offset(
-                    x = if (checked) left + trackWidth - CameraTokens.Space.sm.toPx() else left + 10.dp.toPx(),
+                    x = if (checked) left + trackWidth - CameraTokens.Space.sm.toPx() else left + CameraTokens.Control.toggleKnobRadius.toPx(),
                     y = top + trackHeight / 2f
                 )
             )
