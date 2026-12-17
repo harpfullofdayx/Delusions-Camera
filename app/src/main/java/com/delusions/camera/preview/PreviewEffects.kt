@@ -35,7 +35,7 @@ object PreviewEffects {
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
-    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, targetWidth: Int = 0, targetHeight: Int = 0): Boolean {
+    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT): Boolean {
         if (look == Look.NONE && !falseColor && adjustments.isDefault) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
             removeResizeListener(view)
@@ -56,14 +56,10 @@ object PreviewEffects {
             val shader = RuntimeShader(source)
             val width = view.width.coerceAtLeast(1).toFloat()
             val height = view.height.coerceAtLeast(1).toFloat()
-            val spatialScale = if (targetWidth > 0 && targetHeight > 0) {
-                minOf(targetWidth, targetHeight).toFloat() / minOf(width, height)
-            } else 1f
-            // Use the selected/actual capture dimensions as the virtual effect canvas.
-            // RenderEffect still draws into the on-screen view, but resolution-dependent
-            // uniforms now describe the same coordinate scale used by the final photo path.
-            shader.setFloatUniform("resolution", width * spatialScale, height * spatialScale)
-            if (source.contains("uniform float spatialScale;")) shader.setFloatUniform("spatialScale", spatialScale)
+            // Preview is the reference coordinate canvas. Still-photo rendering maps its
+            // full-resolution pixels back into this same virtual space via spatialScale.
+            shader.setFloatUniform("resolution", width, height)
+            if (source.contains("uniform float spatialScale;")) shader.setFloatUniform("spatialScale", 1f)
             val lookEffect = RenderEffect.createRuntimeShaderEffect(shader, "sourceImage")
             val activeShaders = mutableListOf(shader)
             val effect = if (adjustments.sharpness > 0f) {
@@ -79,12 +75,9 @@ object PreviewEffects {
             val resizeListener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                 val newWidth = (right - left).coerceAtLeast(1).toFloat()
                 val newHeight = (bottom - top).coerceAtLeast(1).toFloat()
-                val resizedScale = if (targetWidth > 0 && targetHeight > 0) {
-                    minOf(targetWidth, targetHeight).toFloat() / minOf(newWidth, newHeight)
-                } else 1f
                 activeShaders.forEach { active ->
-                    active.setFloatUniform("resolution", newWidth * resizedScale, newHeight * resizedScale)
-                    if (source.contains("uniform float spatialScale;")) active.setFloatUniform("spatialScale", resizedScale)
+                    active.setFloatUniform("resolution", newWidth, newHeight)
+                    if (source.contains("uniform float spatialScale;")) active.setFloatUniform("spatialScale", 1f)
                 }
             }
             resizeListeners[view] = resizeListener
@@ -116,10 +109,12 @@ internal object PreviewShaders {
         sb.append("uniform shader sourceImage;\n")
         sb.append("uniform float2 resolution;\n")
         sb.append("uniform float spatialScale;\n")
+        sb.append("half4 sampleVirtual(float2 p) { return sourceImage.eval(p * spatialScale); }\n")
         if (!adjustments.colorMixer.normalized().isDefault) appendHsvHelpers(sb)
         if (!falseColor && look == Look.BLACKSTAR) appendBlackstarHelper(sb)
         if (!falseColor && look == Look.DISSOLVE) appendDissolveHelpers(sb)
         sb.append("half4 main(float2 fragCoord) {\n")
+        sb.append("  float2 effectCoord = fragCoord / max(spatialScale, 0.0001);\n")
         sb.append("  half4 c = sourceImage.eval(fragCoord);\n")
         sb.append("  float l = dot(float3(c.rgb), float3(")
             .append(f(LookTables.LUMA_R / LookTables.LUMA_SCALE.toFloat())).append(", ")
@@ -132,7 +127,22 @@ internal object PreviewShaders {
         appendAdjustments(sb, adjustments.normalized())
         sb.append("  return half4(half3(o), c.a);\n")
         sb.append("}\n")
-        return sb.toString()
+        // All spatial formulas operate in the PreviewView-sized virtual canvas.
+        // Source samples are mapped back to the real input bitmap by sampleVirtual().
+        val generated = sb.toString()
+        val mainStart = generated.indexOf("half4 main(float2 fragCoord) {")
+        if (mainStart < 0) return generated
+        val mainEnd = generated.lastIndexOf("}")
+        if (mainEnd <= mainStart) return generated
+        val prefix = generated.substring(0, mainStart)
+        val body = generated.substring(mainStart, mainEnd + 1)
+        val baseSample = "half4 c = sourceImage.eval(fragCoord);"
+        val protectedBody = body.replace(baseSample, "half4 c = __BASE_SAMPLE__;", ignoreCase = false)
+        val virtualBody = protectedBody
+            .replace("sourceImage.eval(", "sampleVirtual(")
+            .replace("fragCoord", "effectCoord")
+            .replace("half4 c = __BASE_SAMPLE__;", baseSample)
+        return prefix + virtualBody + generated.substring(mainEnd + 1)
     }
 
     private fun appendDissolveHelpers(sb: StringBuilder) {
@@ -141,7 +151,7 @@ internal object PreviewShaders {
     }
 
     private fun appendBlackstarHelper(sb: StringBuilder) {
-        sb.append("float blackstarBright(float2 coord){ float3 q=sourceImage.eval(coord).rgb; return max(dot(q,float3(0.2126,0.7152,0.0722))-0.72,0.0); }\n")
+        sb.append("float blackstarBright(float2 coord){ float3 q=sampleVirtual(coord).rgb; return max(dot(q,float3(0.2126,0.7152,0.0722))-0.72,0.0); }\n")
     }
 
     private fun appendLook(sb: StringBuilder, look: Look) {
