@@ -9,6 +9,9 @@ import com.delusions.camera.ui.components.ViewfinderGuides
 import com.delusions.camera.ui.components.FocusIndicator
 import com.delusions.camera.ui.components.CameraControlDeck
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -302,7 +305,7 @@ fun CameraScreen(
         )
         if (cameraState.hasFlash) {
             IconButton(
-                onClick = { cameraState.flash = cameraState.flash.next() },
+                onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); cameraState.flash = cameraState.flash.next() },
                 modifier = Modifier.align(Alignment.TopEnd).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             ) {
                 Icon(
@@ -312,7 +315,7 @@ fun CameraScreen(
                         FlashSetting.ON -> Icons.Default.FlashOn
                     },
                     contentDescription = "Flash",
-                    tint = Color.White
+                    tint = CameraTokens.Palette.primary
                 )
             }
         }
@@ -320,11 +323,11 @@ fun CameraScreen(
         if (cameraState.maxZoom > cameraState.minZoom) {
             Text(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
-                color = Color.White, fontSize = CameraTokens.Type.telemetry,
+                color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraTokens.Space.sm)
                     .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.preview))
                     .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         camera?.cameraControl?.setZoomRatio(1f.coerceIn(cameraState.minZoom, cameraState.maxZoom))
                     }

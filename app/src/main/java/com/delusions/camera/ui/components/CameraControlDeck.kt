@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import com.delusions.camera.ui.theme.CameraTokens
 
 @Composable
@@ -50,7 +52,8 @@ fun CameraControlDeck(
             Modifier.size(CameraTokens.Control.iconButton).background(
                 if (falseColorEnabled && falseColorSupported) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
                 CircleShape
-            ).clickable(enabled = falseColorSupported) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onFalseColorToggle() },
+            ).semantics { contentDescription = "False color monitor"; role = Role.Button }
+                .clickable(enabled = falseColorSupported, role = Role.Button) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onFalseColorToggle() },
             contentAlignment = Alignment.Center
         ) {
             Text(

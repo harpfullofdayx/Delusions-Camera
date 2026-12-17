@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -62,6 +63,7 @@ fun OpticalSlider(
             .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
             .semantics {
                 contentDescription = label
+                role = Role.Slider
                 progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange)
                 setProgress { requested ->
                     latestOnValueChange(requested.coerceIn(valueRange.start, valueRange.endInclusive))

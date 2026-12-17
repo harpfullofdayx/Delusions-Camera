@@ -10,6 +10,9 @@ import com.delusions.camera.ui.components.FocusIndicator
 import com.delusions.camera.ui.components.CameraControlDeck
 import com.delusions.camera.ui.screen.CameraScreen
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 
 import android.Manifest
 import android.content.ContentValues
@@ -460,12 +463,13 @@ private fun DelusionsApp() {
                         fontSize = CameraTokens.Type.telemetry,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = CameraTokens.Type.telemetryTracking,
+                        fontFamily = FontFamily.Monospace,
                         maxLines = 1,
                         modifier = Modifier
                             .background(if (lookActive) Accent else Chip, RoundedCornerShape(CameraTokens.Radius.panel))
                             .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs)
                     )
-                    IconButton(onClick = { showSettings = true }, modifier = Modifier.size(CameraTokens.Control.iconButton)) {
+                    IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); showSettings = true }, modifier = Modifier.size(CameraTokens.Control.iconButton)) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings", tint = CameraTokens.Palette.primary, modifier = Modifier.size(CameraTokens.Control.iconVisual))
                     }
                 }
@@ -826,7 +830,7 @@ private fun ToolButton(
             .clip(shape)
             .background(if (selected) Accent.copy(alpha = 0.16f) else Color.Transparent, shape)
             .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
-            .then(if (onClick != null) Modifier.clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() } else Modifier)
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() } else Modifier)
             .padding(horizontal = CameraTokens.Space.xxs, vertical = CameraTokens.Space.xs),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -846,7 +850,7 @@ private fun Metric(label: String, value: String, modifier: Modifier = Modifier, 
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(CameraTokens.Space.sm)
     ) {
-        Text(value, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary)
+        Text(value, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
         Text(label, color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
     }
 }
@@ -936,7 +940,7 @@ private fun SettingsScreen(
 
         SettingsSectionTitle("CAPTURE & OUTPUT")
         Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-            Text("FILE FORMAT", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
+            Text("FILE FORMAT", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             var formatMenuExpanded by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(
@@ -969,7 +973,7 @@ private fun SettingsScreen(
             Text(when (photoFormat) { "PNG" -> "Lossless PNG"; "HEIF" -> "HEIF · encoded from processed image"; else -> "JPEG · adjustable quality and metadata" }, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-            Text("PHOTO RESOLUTION", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
+            Text("PHOTO RESOLUTION", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             var resolutionMenuExpanded by remember { mutableStateOf(false) }
             Box {
                 OutlinedButton(
@@ -999,14 +1003,14 @@ private fun SettingsScreen(
                     }
                 }
             }
-            Text("REQUESTED  $selectedResolution    ·    ACTUAL  $actualCaptureResolution", color = Muted, fontSize = CameraTokens.Type.telemetry)
+            Text("REQUESTED  $selectedResolution    ·    ACTUAL  $actualCaptureResolution", color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
             Text("Options are discovered from this camera's advertised JPEG sizes. CameraX confirms the selected size when binding; unsupported combinations fall back to AUTO and report the actual size.", color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         if (photoFormat != "PNG") {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (photoFormat == "HEIF") "HEIF QUALITY" else "JPEG QUALITY", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
-                    Text("$jpegQuality%", color = Muted, fontSize = CameraTokens.Type.telemetry)
+                    Text(if (photoFormat == "HEIF") "HEIF QUALITY" else "JPEG QUALITY", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
+                    Text("$jpegQuality%", color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
                 }
                 OpticalSlider(label = "JPEG QUALITY", value = jpegQuality.toFloat(), valueRange = 50f..100f,
                     onValueChange = { onJpegQualityChange(it.toInt().coerceIn(50, 100)) })
@@ -1014,7 +1018,7 @@ private fun SettingsScreen(
         }
         SettingToggle("SHUTTER SOUND", "Play a shutter click when taking a photo", shutterSoundEnabled, onShutterSoundChange)
         Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-            Text("SELF TIMER", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
+            Text("SELF TIMER", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                 listOf(0, 3, 5, 10).forEach { seconds ->
                     MonoChoiceChip(label = if (seconds == 0) "OFF" else "${seconds}s", selected = timerSeconds == seconds, onClick = { onTimerChange(seconds) })
@@ -1044,7 +1048,8 @@ private fun SettingsScreen(
                 listOf(CameraTokens.Palette.primary, Color.Yellow, Color.Cyan, Color.Red).forEach { swatch ->
                     Box(
                         Modifier.size(CameraTokens.Control.minimumTouchTarget)
-                            .clickable {
+                            .semantics { contentDescription = "Grid guide color"; role = Role.Button }
+                            .clickable(role = Role.Button) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onGridColorChange(swatch.toArgb())
                             },
@@ -1131,7 +1136,7 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
             }
         }
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-            Text("PIPELINE PROFILING", color = Muted, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
+            Text("PIPELINE PROFILING", color = Muted, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.telemetryTracking)
             Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
                 ProfilingMode.values().forEach { item ->
                     MonoChoiceChip(label = if (item == ProfilingMode.NORMAL) "NORMAL" else "DEEP PROFILING", selected = profilingMode == item, onClick = { profilingMode = item; DebugLog.setProfilingMode(item) })
@@ -1227,7 +1232,7 @@ private fun SettingsInfoRow(label: String, value: String, detail: String) {
             Text(label, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium)
             Text(detail, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
-        Text(value, color = Muted, fontSize = CameraTokens.Type.telemetry)
+        Text(value, color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
     }
 }
 
@@ -1250,7 +1255,7 @@ private fun MonoChoiceChip(
                 if (selected) CameraTokens.Palette.primary else CameraTokens.Palette.hairline,
                 shape
             )
-            .clickable { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
+            .clickable(role = Role.Button) { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onClick() }
             .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1275,7 +1280,7 @@ private fun SettingToggle(
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary)
+            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section)
             Text(description, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         OpticalToggle(checked = checked, onCheckedChange = onCheckedChange)
@@ -1333,13 +1338,13 @@ private fun ImageControlScreen(
                     shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(parameter.uppercase(), modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(parameter.uppercase(), modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(selected.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.Medium, letterSpacing = CameraTokens.Type.telemetryTracking)
-            Text(String.format(Locale.US, "%.2f", current), color = Accent, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.Medium)
+            Text(selected.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium, letterSpacing = CameraTokens.Type.telemetryTracking)
+            Text(String.format(Locale.US, "%.2f", current), color = Accent, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium)
         }
         OpticalSlider(
             label = selected.uppercase(),
@@ -1376,7 +1381,7 @@ private fun AdjustmentSlider(
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry)
-            Text(String.format(Locale.US, "%.2f", value), color = Muted, fontSize = CameraTokens.Type.telemetry)
+            Text(String.format(Locale.US, "%.2f", value), color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
         }
         OpticalSlider(label = label, value = value, valueRange = min..max, onValueChange = onChange)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1458,7 +1463,7 @@ private fun ColorMixerScreen(value: com.delusions.camera.look.ColorMixerSettings
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(selectedParameter, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry)
-            Text(String.format(Locale.US, if (suffix.isEmpty()) "%.2f" else "%.0f%s", current, suffix), color = Muted, fontSize = CameraTokens.Type.telemetry)
+            Text(String.format(Locale.US, if (suffix.isEmpty()) "%.2f" else "%.0f%s", current, suffix), color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace)
         }
         OpticalSlider(
             label = "${selectedRange.label} ${selectedParameter}",
@@ -1501,8 +1506,8 @@ private fun ProfilesScreen(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
-                Text("PROFILES", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
-                Text("${profiles.size} SAVED · CURRENT ${currentLook.label.uppercase()}", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
+                Text("PROFILES", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.hudPrimary, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
+                Text("${profiles.size} SAVED · CURRENT ${currentLook.label.uppercase()}", color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
             }
             OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.zero)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
@@ -1542,7 +1547,7 @@ private fun ProfilesScreen(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                                 Text(profile.name, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
-                                Text(profile.look.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
+                                Text(profile.look.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1)
                             }
                             OpticalTextButton(onClick = { onFavorite(profile) }, contentPadding = PaddingValues(CameraTokens.Space.xxs)) { Text(if (profile.favorite) "★" else "☆", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
                         }
@@ -1583,9 +1588,9 @@ private fun LooksScreen(
         verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("LOOKS", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
+            Text("LOOKS", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.primaryTracking)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(current.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, maxLines = 1)
+                Text(current.label.uppercase(), color = Muted, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1)
                 OpticalTextButton(onClick = onBack, contentPadding = PaddingValues(start = CameraTokens.Space.sm, end = CameraTokens.Space.zero, top = CameraTokens.Space.zero, bottom = CameraTokens.Space.zero)) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
             }
         }
@@ -1603,7 +1608,7 @@ private fun LooksScreen(
                     shape = RoundedCornerShape(CameraTokens.Radius.panel),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(category.label, modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(category.label, modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
@@ -1625,7 +1630,7 @@ private fun LooksScreen(
                     shape = RoundedCornerShape(CameraTokens.Radius.preview),
                     border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
                 ) {
-                    Text(look.label.uppercase(), modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(look.label.uppercase(), modifier = Modifier.padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm), fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace, maxLines = 1, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }

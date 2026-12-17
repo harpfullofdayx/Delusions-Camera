@@ -24,8 +24,8 @@ object CameraTokens {
         val darkAccentContent = Color(0xFF080808)
         val scrim = Color(0xB3050505)
         val danger = Color(0xFFECECEC)
-        val warning = Color(0xFFBDBDBD)
-        val performance = Color(0xFF9A9A9A)
+        val warning = Color(0xFFECECEC)
+        val performance = Color(0xFF6E6E73)
     }
 
     object Space {

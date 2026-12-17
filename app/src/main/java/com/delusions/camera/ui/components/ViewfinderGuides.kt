@@ -34,7 +34,7 @@ import kotlin.math.sin
 
 /**
  * Screen-only composition guides. Kept in the same bounds as PreviewView so the
- * existing FILL_CENTER crop, tap-to-focus coordinates and saved-photo pipeline
+ * existing FIT_CENTER fit, tap-to-focus coordinates and saved-photo pipeline
  * are not changed by the UI refactor.
  */
 @Composable
@@ -120,7 +120,7 @@ fun ViewfinderGuides(
         if (active && showHorizon && !hasRotationSensor) {
             Text(
                 "HORIZON SENSOR UNAVAILABLE",
-                color = Color.White,
+                color = CameraTokens.Palette.primary,
                 fontSize = CameraTokens.Type.micro,
                 modifier = Modifier.align(Alignment.TopCenter)
                     .padding(CameraTokens.Space.sm)
