@@ -325,7 +325,9 @@ fun CameraScreen(
             Image(
                 bitmap = maskBitmap.asImageBitmap(),
                 contentDescription = "ML Kit segmentation overlay",
-                contentScale = ContentScale.Fit,
+                // The bitmap is already rendered in PreviewView coordinates.
+                // Fill the same bounds exactly so the mask stays registered to the subject.
+                contentScale = ContentScale.FillBounds,
                 modifier = Modifier.fillMaxSize()
             )
         }
