@@ -94,6 +94,7 @@ import androidx.lifecycle.Observer
 import com.delusions.camera.ui.theme.DarkroomPalette
 import com.delusions.camera.library.LibraryScreen
 import com.delusions.camera.library.LibraryBottomNavigation
+import com.delusions.camera.segmentation.SegmentationLabScreen
 import com.delusions.camera.look.Look
 import com.delusions.camera.look.LookCategory
 import com.delusions.camera.look.ColorRange
@@ -344,6 +345,7 @@ private fun DelusionsApp() {
     var initialLibraryPhotoUri by remember { mutableStateOf<Uri?>(null) }
     var latestPhotoRefresh by remember { mutableIntStateOf(0) }
     var showDebugConsole by remember { mutableStateOf(false) }
+    var showSegmentationLab by remember { mutableStateOf(false) }
     var processingStage by remember { mutableStateOf<String?>(null) }
     var processingProgress by remember { mutableFloatStateOf(0f) }
     var captureInProgress by remember { mutableStateOf(false) }
@@ -354,13 +356,14 @@ private fun DelusionsApp() {
     var showHorizon by remember { mutableStateOf(prefs.getBoolean("show_horizon", false)) }
 
     // System Back and Android edge-swipe Back return through the in-app screen stack.
-    BackHandler(enabled = showLooks || showImageControls || showProfiles || showSettings || showColorMixer || showDebugConsole || currentDestination != "CAMERA") {
+    BackHandler(enabled = showLooks || showImageControls || showProfiles || showSettings || showColorMixer || showDebugConsole || showSegmentationLab || currentDestination != "CAMERA") {
         when {
             showColorMixer -> showColorMixer = false
             showLooks -> showLooks = false
             showImageControls -> showImageControls = false
             showProfiles -> showProfiles = false
             showDebugConsole -> showDebugConsole = false
+            showSegmentationLab -> showSegmentationLab = false
             showSettings -> showSettings = false
             currentDestination != "CAMERA" -> currentDestination = "CAMERA"
         }
@@ -433,6 +436,8 @@ private fun DelusionsApp() {
     )) {
         if (showDebugConsole) {
             DebugConsoleScreen(onBack = { showDebugConsole = false })
+        } else if (showSegmentationLab) {
+            SegmentationLabScreen(onBack = { showSegmentationLab = false })
         } else if (showSettings) {
             SettingsScreen(
                 showGrid = showGrid,
@@ -528,6 +533,9 @@ private fun DelusionsApp() {
                             .background(if (lookActive) Accent else Chip, RoundedCornerShape(50))
                             .padding(horizontal = 11.dp, vertical = 5.dp)
                     )
+                    IconButton(onClick = { showSegmentationLab = true }, modifier = Modifier.size(38.dp)) {
+                        Icon(Icons.Default.Person, contentDescription = "ML segmentation lab", tint = Color.White, modifier = Modifier.size(19.dp))
+                    }
                     IconButton(onClick = { showSettings = true }, modifier = Modifier.size(38.dp)) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings", tint = Color.White, modifier = Modifier.size(19.dp))
                     }
