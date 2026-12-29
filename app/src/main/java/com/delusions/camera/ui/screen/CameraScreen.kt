@@ -398,7 +398,7 @@ fun CameraScreen(
                         )
                         Text(
                             mlKitStatus,
-                            color = if (mlKitBusy) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
+                            color = if (mlKitStreaming) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
                             fontSize = CameraTokens.Type.micro,
                             fontFamily = FontFamily.Monospace
                         )
