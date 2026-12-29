@@ -39,6 +39,7 @@ import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
@@ -212,31 +213,43 @@ fun CameraScreen(
     var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var boundPreview by remember { mutableStateOf<Preview?>(null) }
     var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    val mlKitEngine = remember { SelfieSegmentationEngine() }
+    var boundImageAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
     var mlKitPanelOpen by remember { mutableStateOf(false) }
-    var mlKitBusy by remember { mutableStateOf(false) }
-    var mlKitStatus by remember { mutableStateOf("READY") }
-    var mlKitConfidence by remember { mutableStateOf<FloatArray?>(null) }
-    var mlKitMaskWidth by remember { mutableIntStateOf(0) }
-    var mlKitMaskHeight by remember { mutableIntStateOf(0) }
+    var mlKitStreaming by remember { mutableStateOf(false) }
+    var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
-    var mlKitBackgroundTarget by remember { mutableStateOf(false) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val mlKitEngine = remember {
+        SelfieSegmentationEngine(
+            onMask = { bitmap, elapsed ->
+                mlKitOverlayBitmap?.takeIf { it !== bitmap }?.recycle()
+                mlKitOverlayBitmap = bitmap
+                mlKitLatencyMs = elapsed
+                mlKitStatus = "STREAMING · ${elapsed} MS"
+            },
+            onError = { message ->
+                mlKitStatus = "FAILED · ${message.take(42)}"
+                DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
+            }
+        )
+    }
+    val imageAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    DisposableEffect(mlKitEngine) {
-        onDispose { mlKitEngine.close() }
+    LaunchedEffect(mlKitPanelOpen, mlKitStreaming) {
+        val active = mlKitPanelOpen && mlKitStreaming
+        mlKitEngine.setEnabled(active)
+        mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
+        if (!active) {
+            mlKitOverlayBitmap?.recycle()
+            mlKitOverlayBitmap = null
+        }
     }
 
-    LaunchedEffect(mlKitConfidence, mlKitBackgroundTarget) {
-        val confidence = mlKitConfidence
-        if (confidence == null) {
-            mlKitOverlayBitmap = null
-        } else {
-            val width = mlKitMaskWidth
-            val height = mlKitMaskHeight
-            mlKitOverlayBitmap = withContext(Dispatchers.Default) {
-                createMlKitOverlay(confidence, width, height, mlKitBackgroundTarget)
-            }
+    DisposableEffect(mlKitEngine, imageAnalysisExecutor) {
+        onDispose {
+            mlKitEngine.close()
+            imageAnalysisExecutor.shutdown()
+            mlKitOverlayBitmap?.recycle()
         }
     }
 
@@ -248,12 +261,14 @@ fun CameraScreen(
             val provider = boundProvider
             val preview = boundPreview
             val imageCapture = boundImageCapture
+            val imageAnalysis = boundImageAnalysis
             if (provider != null && preview != null && imageCapture != null) {
-                runCatching { provider.unbind(preview, imageCapture) }
+                runCatching { if (imageAnalysis != null) provider.unbind(preview, imageCapture, imageAnalysis) else provider.unbind(preview, imageCapture) }
             }
             boundProvider = null
             boundPreview = null
             boundImageCapture = null
+            boundImageAnalysis = null
             camera = null
             onCaptureReady(null)
         }
@@ -389,62 +404,26 @@ fun CameraScreen(
                         )
                         Button(
                             onClick = {
-                                val frame = previewView?.bitmap
-                                if (frame == null || frame.width <= 0 || frame.height <= 0) {
-                                    mlKitStatus = "PREVIEW FRAME UNAVAILABLE"
-                                } else if (!mlKitBusy) {
-                                    mlKitBusy = true
-                                    mlKitStatus = "ANALYZING FRAME…"
-                                    mlKitEngine.process(
-                                        frame,
-                                        onSuccess = { result ->
-                                            mlKitConfidence = result.confidence
-                                            mlKitMaskWidth = result.width
-                                            mlKitMaskHeight = result.height
-                                            mlKitLatencyMs = result.processingTimeMs
-                                            mlKitBackgroundTarget = false
-                                            mlKitBusy = false
-                                            mlKitStatus = "MASK READY · ${result.processingTimeMs} MS"
-                                            DebugLog.info("ML_KIT", "Selfie mask ${result.width}x${result.height} · ${result.processingTimeMs}ms")
-                                        },
-                                        onFailure = { message ->
-                                            mlKitBusy = false
-                                            mlKitStatus = "FAILED · ${message.take(48)}"
-                                            DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
-                                        }
-                                    )
-                                }
+                                mlKitStreaming = !mlKitStreaming
+                                mlKitStatus = if (mlKitStreaming) "PAUSED" else "STARTING STREAM…"
                             },
-                            enabled = !mlKitBusy,
                             modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
                             contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
                         ) {
-                            Text(if (mlKitBusy) "PROCESSING…" else "ANALYZE FRAME", fontSize = CameraTokens.Type.micro)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-                            TextButton(
-                                onClick = { mlKitBackgroundTarget = false },
-                                enabled = mlKitConfidence != null,
-                                modifier = Modifier.weight(1f)
-                            ) { Text("PERSON", fontSize = CameraTokens.Type.micro) }
-                            TextButton(
-                                onClick = { mlKitBackgroundTarget = true },
-                                enabled = mlKitConfidence != null,
-                                modifier = Modifier.weight(1f)
-                            ) { Text("BACKGROUND", fontSize = CameraTokens.Type.micro) }
+                            Text(if (mlKitStreaming) "STOP STREAM" else "START LIVE MASK", fontSize = CameraTokens.Type.micro)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (mlKitConfidence == null) "NO MASK" else "${mlKitMaskWidth}×${mlKitMaskHeight} · ${mlKitLatencyMs}ms",
+                                if (mlKitOverlayBitmap == null) "WAITING FOR MASK" else "${previewView?.width ?: 0}×${previewView?.height ?: 0} · ${mlKitLatencyMs}ms",
                                 color = CameraTokens.Palette.secondary,
                                 fontSize = CameraTokens.Type.micro,
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
-                                mlKitConfidence = null
-                                mlKitStatus = "READY"
-                                mlKitBackgroundTarget = false
+                                mlKitOverlayBitmap?.recycle()
+                                mlKitOverlayBitmap = null
+                                mlKitStatus = if (mlKitStreaming) "STREAMING…" else "PAUSED"
                             }) { Text("CLEAR", fontSize = CameraTokens.Type.micro) }
                         }
                         Text(
@@ -578,12 +557,14 @@ fun CameraScreen(
         val previousProvider = boundProvider
         val previousPreview = boundPreview
         val previousCapture = boundImageCapture
+        val previousAnalysis = boundImageAnalysis
         if (previousProvider != null && previousPreview != null && previousCapture != null) {
-            runCatching { previousProvider.unbind(previousPreview, previousCapture) }
+            runCatching { if (previousAnalysis != null) previousProvider.unbind(previousPreview, previousCapture, previousAnalysis) else previousProvider.unbind(previousPreview, previousCapture) }
         }
         boundProvider = null
         boundPreview = null
         boundImageCapture = null
+        boundImageAnalysis = null
 
         val providerFuture = ProcessCameraProvider.getInstance(context)
         providerFuture.addListener({
@@ -602,6 +583,10 @@ fun CameraScreen(
             }
             if (requestId != bindGeneration) return@addListener
             val previewBuilder = Preview.Builder()
+            val imageAnalysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            imageAnalysis.setAnalyzer(imageAnalysisExecutor) { imageProxy -> mlKitEngine.analyze(imageProxy, view) }
             val imageCaptureBuilder = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setJpegQuality(jpegQuality)
@@ -634,6 +619,7 @@ fun CameraScreen(
                     if (sharedViewPort != null) setViewPort(sharedViewPort)
                     addUseCase(preview)
                     addUseCase(imageCapture)
+                    addUseCase(imageAnalysis)
                 }.build()
                 DebugLog.info("RENDER_PARITY", "CameraX shared ViewPort=" + (sharedViewPort != null) + " · PreviewView=" + view.width + "x" + view.height)
                 val bound = try {
@@ -662,6 +648,7 @@ fun CameraScreen(
                         if (fallbackViewPort != null) setViewPort(fallbackViewPort)
                         addUseCase(fallbackPreview)
                         addUseCase(fallbackCapture)
+                        addUseCase(imageAnalysis)
                     }.build()
                     val fallbackCamera = try {
                         provider.bindToLifecycle(lifecycleOwner, selector, fallbackUseCases)
@@ -675,11 +662,13 @@ fun CameraScreen(
                             if (fallbackViewPort != null) setViewPort(fallbackViewPort)
                             addUseCase(fallbackPreview)
                             addUseCase(autoCapture)
+                            addUseCase(imageAnalysis)
                         }.build()
                         val autoCamera = provider.bindToLifecycle(lifecycleOwner, selector, autoUseCases)
                         boundProvider = provider
                         boundPreview = fallbackPreview
                         boundImageCapture = autoCapture
+                        boundImageAnalysis = imageAnalysis
                         cameraState.status = "REQUESTED SIZE UNSUPPORTED · AUTO ACTIVE"
                         onCaptureReady(autoCapture)
                         onResolutionApplied(autoCapture.resolutionInfo?.resolution?.let { "${it.width}×${it.height}" } ?: "UNKNOWN")
@@ -691,6 +680,7 @@ fun CameraScreen(
                     boundProvider = provider
                     boundPreview = fallbackPreview
                     boundImageCapture = fallbackCapture
+                    boundImageAnalysis = imageAnalysis
                     val fallbackActual = fallbackCapture.resolutionInfo?.resolution
                     cameraState.status = "PREVIEW AUTO · CAPTURE ${fallbackActual?.width ?: 0}×${fallbackActual?.height ?: 0}"
                     onCaptureReady(fallbackCapture)
@@ -703,6 +693,7 @@ fun CameraScreen(
                 boundProvider = provider
                 boundPreview = preview
                 boundImageCapture = imageCapture
+                boundImageAnalysis = imageAnalysis
                 camera = bound
                 cameraState.hasFlash = bound.cameraInfo.hasFlashUnit()
                 val actual = imageCapture.resolutionInfo?.resolution
@@ -722,6 +713,7 @@ fun CameraScreen(
                 boundProvider = null
                 boundPreview = null
                 boundImageCapture = null
+                boundImageAnalysis = null
                 onCaptureReady(null)
                 onResolutionApplied("—")
                 val exposedIds = runCatching {
