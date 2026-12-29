@@ -130,7 +130,7 @@ object ImagePipeline {
                         mappedB = mix(mappedB, driedB, redMask * .96f)
 
                         val grain = handleHash(x.toFloat(), y.toFloat()) - .5f
-                        val fineGrain = handleHash(x * 1.7f + 19f, y * 1.7f + 19f) - .5f
+                        val fineGrain = handleHash(kotlin.math.floor(x * 1.7f) + 19f, kotlin.math.floor(y * 1.7f) + 19f) - .5f
                         mappedR = (mappedR + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
                         mappedG = (mappedG + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
                         mappedB = (mappedB + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
