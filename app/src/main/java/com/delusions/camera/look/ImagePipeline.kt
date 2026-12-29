@@ -90,6 +90,54 @@ object ImagePipeline {
                     // Retired looks: preserve enum compatibility without applying an effect.
                     Look.DISSOCIATE, Look.COTARD -> Unit
                     Look.NONE -> Unit
+                    Look.HANDLE -> {
+                        // CPU export counterpart of Handle.agsl. Keep the same tonal mapping,
+                        // red isolation and coordinate-based grain as the preview shader.
+                        fun handleHash(px: Float, py: Float): Float {
+                            val value = sin(px * 127.1f + py * 311.7f) * 43758.5453f
+                            return value - kotlin.math.floor(value)
+                        }
+                        val handleY = .2126f * r + .7152f * g + .0722f * b
+                        var handleContrast = ((handleY - .30f) * 1.65f + .30f).coerceIn(0f, 1f)
+                        handleContrast = smoothstep(.015f, .88f, handleContrast)
+                        val blackR = .004f; val blackG = .006f; val blackB = .012f
+                        val blueR = .20f; val blueG = .34f; val blueB = .53f
+                        val paleR = .40f; val paleG = .55f; val paleB = .73f
+                        var mappedR = mix(blackR, blueR, handleContrast)
+                        var mappedG = mix(blackG, blueG, handleContrast)
+                        var mappedB = mix(blackB, blueB, handleContrast)
+                        val paleMix = smoothstep(.55f, .96f, handleContrast) * .42f
+                        mappedR = mix(mappedR, paleR, paleMix)
+                        mappedG = mix(mappedG, paleG, paleMix)
+                        mappedB = mix(mappedB, paleB, paleMix)
+
+                        val other = maxOf(g, b)
+                        val redDominance = r - other
+                        val saturation = maxOf(r, maxOf(g, b)) - minOf(r, minOf(g, b))
+                        var redMask = smoothstep(.035f, .19f, redDominance)
+                        redMask *= smoothstep(.055f, .24f, saturation)
+
+                        val redLevel = smoothstep(.12f, .65f, r)
+                        var driedR = mix(.045f, .105f, redLevel)
+                        var driedG = mix(.006f, .018f, redLevel)
+                        var driedB = mix(.009f, .015f, redLevel)
+                        val driedHighlight = smoothstep(.65f, .95f, r) * .25f
+                        driedR = mix(driedR, .19f, driedHighlight)
+                        driedG = mix(driedG, .038f, driedHighlight)
+                        driedB = mix(driedB, .028f, driedHighlight)
+                        mappedR = mix(mappedR, driedR, redMask * .96f)
+                        mappedG = mix(mappedG, driedG, redMask * .96f)
+                        mappedB = mix(mappedB, driedB, redMask * .96f)
+
+                        val grain = handleHash(x.toFloat(), y.toFloat()) - .5f
+                        val fineGrain = handleHash(x * 1.7f + 19f, y * 1.7f + 19f) - .5f
+                        mappedR = (mappedR + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
+                        mappedG = (mappedG + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
+                        mappedB = (mappedB + grain * .045f + fineGrain * .018f).coerceIn(0f, 1f)
+                        r = mappedR
+                        g = mappedG
+                        b = mappedB
+                    }
                     Look.DOLLIE -> {
                         val dollieLum = .299f * r + .587f * g + .114f * b
                         val bands = dollieLum * 8f - kotlin.math.floor(dollieLum * 8f)
