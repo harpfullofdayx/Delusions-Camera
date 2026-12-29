@@ -1,42 +1,43 @@
-name: Android Build
-
+name: Unpack DELUSIONS source archive
 on:
   push:
     branches: [main]
-  workflow_dispatch:
-
 permissions:
-  contents: read
-
+  contents: write
 jobs:
-  assemble-debug:
-    name: Assemble debug APK
+  unpack:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: delusions-0.25.5-ml-segmentation-prototype
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Checkout SHA-256 repository
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git fetch --no-tags origin main
+          git checkout -B main FETCH_HEAD
+      - name: Confirm archive is present
+        run: |
+          set -euo pipefail
+          ARCHIVE="markdownDelVuno-delusions-icon-v0.25.4-release.zip"
+          test -f "$ARCHIVE"
+          echo "Found $ARCHIVE"
+      - name: Extract project without replacing active workflows
+        run: |
+          set -euo pipefail
+          mkdir -p extracted
+          unzip -q markdownDelVuno-delusions-icon-v0.25.4-release.zip -d extracted
+          APP_DIR="$(find extracted -mindepth 2 -maxdepth 4 -type d -name app | head -n 1)"
+          test -n "$APP_DIR"
+          PROJECT_ROOT="$(dirname "$APP_DIR")"
+          test -f "$PROJECT_ROOT/settings.gradle.kts"
+          test -f "$APP_DIR/src/main/AndroidManifest.xml"
+          rsync -a --exclude='/.github/workflows/***' "$PROJECT_ROOT"/ ./
+          rm -rf extracted markdownDelVuno-delusions-icon-v0.25.4-release.zip
+      - name: Commit unpacked project
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import DELUSIONS v0.25.4 source"
+          git push origin HEAD:main
