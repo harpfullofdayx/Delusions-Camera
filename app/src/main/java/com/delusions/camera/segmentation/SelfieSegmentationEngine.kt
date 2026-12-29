@@ -62,7 +62,7 @@ class SelfieSegmentationEngine : AutoCloseable {
         buffer.rewind()
         val confidence = FloatArray(width * height)
         for (index in confidence.indices) {
-            confidence[index] = buffer.float.coerceIn(0f, 1f)
+            confidence[index] = buffer.getFloat().coerceIn(0f, 1f)
         }
         return Result(confidence, width, height, elapsedMs)
     }
