@@ -8,10 +8,27 @@
 local.properties
 .navigation/
 
-# Generated / local signing material
+# Environment and local credentials
+.env
+.env.*
+!.env.example
+credentials/
+secrets/
+keystore/
+google-services.json
+*service-account*.json
+credentials*.json
+
+# Signing material and private certificates
 *.jks
 *.keystore
-keystore.properties
+*.p12
+*.pfx
+*.pem
+*.key
+*.mobileprovision
+*.asc
+*.gpg
 
 # OS/editor noise
 .DS_Store
