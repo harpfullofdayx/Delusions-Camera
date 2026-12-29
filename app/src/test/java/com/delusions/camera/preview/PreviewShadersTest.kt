@@ -7,6 +7,22 @@ import org.junit.Test
 
 class PreviewShadersTest {
     @Test
+    fun handleLookPreservesOriginalAgslParametersAndTripCategory() {
+        val source = PreviewShaders.build(Look.HANDLE, false)
+
+        assertTrue(Look.HANDLE.category.name == "TRIP")
+        assertTrue(source.contains("uniform float intensity;"))
+        assertTrue(source.contains("float3(0.004, 0.006, 0.012)"))
+        assertTrue(source.contains("float3(0.20, 0.34, 0.53)"))
+        assertTrue(source.contains("float3(0.40, 0.55, 0.73)"))
+        assertTrue(source.contains("smoothstep(0.035, 0.19, redDominance)"))
+        assertTrue(source.contains("handleHash(floor(effectCoord * 1.7) + 19.0)"))
+        assertTrue(source.contains("mapped += grain * 0.045;"))
+        assertTrue(source.contains("mapped += fineGrain * 0.018;"))
+    }
+
+
+    @Test
     fun redLookPreservesSourceRedChannel() {
         val source = PreviewShaders.build(Look.RED, false)
 
