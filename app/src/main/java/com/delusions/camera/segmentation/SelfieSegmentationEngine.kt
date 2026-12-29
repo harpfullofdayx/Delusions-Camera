@@ -113,7 +113,7 @@ object SelfieSegmentationEngine {
         buffer.rewind()
         val pixels = IntArray(width * height)
         for (index in pixels.indices) {
-            val confidence = buffer.get().coerceIn(0f, 1f)
+            val confidence = buffer.getFloat().coerceIn(0f, 1f)
             val value = (confidence * 255f).toInt().coerceIn(0, 255)
             pixels[index] = Color.rgb(value, value, value)
         }
