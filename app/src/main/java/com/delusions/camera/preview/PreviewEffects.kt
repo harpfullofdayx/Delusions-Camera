@@ -157,11 +157,11 @@ internal object PreviewShaders {
     }
 
     private fun appendHandleHelpers(sb: StringBuilder) {
-        sb.append("float handleLum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }\\n")
-        sb.append("float handleHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\\n")
+        sb.append("float handleLum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }\n")
+        sb.append("float handleHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }\n")
     }
 
-    private fun appendHandleHelpers(sb: StringBuilder) {\n        // Handle shader helpers are emitted verbatim in the Look branch to preserve its math.\n    }\n\n    private fun appendDissolveHelpers(sb: StringBuilder) {
+    private fun appendDissolveHelpers(sb: StringBuilder) {
         sb.append("float dissolveHash(float2 p) { return fract(sin(dot(p,float2(127.1,311.7)))*43758.5453)*2.0-1.0; }\n")
         sb.append("float dissolveNoise(float2 p) { float2 i=floor(p); float2 f=fract(p); f=f*f*(3.0-2.0*f); float a=dissolveHash(i); float b=dissolveHash(i+float2(1.0,0.0)); float c=dissolveHash(i+float2(0.0,1.0)); float d=dissolveHash(i+float2(1.0,1.0)); return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }\n")
     }
@@ -175,32 +175,33 @@ internal object PreviewShaders {
             // Retired looks: preserve enum compatibility without generating shader code.
             Look.DISSOCIATE, Look.COTARD -> Unit
             Look.NONE -> Unit
-            Look.HANDLE -> sb.append("  float y = handleLum(float3(c.rgb));\\n" +
-                "  float contrast = clamp((y - 0.30) * 1.65 + 0.30, 0.0, 1.0);\\n" +
-                "  contrast = smoothstep(0.015, 0.88, contrast);\\n" +
-                "  float3 black = float3(0.004, 0.006, 0.012);\\n" +
-                "  float3 blue = float3(0.20, 0.34, 0.53);\\n" +
-                "  float3 pale = float3(0.40, 0.55, 0.73);\\n" +
-                "  float3 mapped = mix(black, blue, contrast);\\n" +
-                "  mapped = mix(mapped, pale, smoothstep(0.55, 0.96, contrast) * 0.42);\\n" +
-                "  float other = max(c.g, c.b);\\n" +
-                "  float redDominance = c.r - other;\\n" +
-                "  float saturation = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\\n" +
-                "  float redMask = smoothstep(0.035, 0.19, redDominance);\\n" +
-                "  redMask *= smoothstep(0.055, 0.24, saturation);\\n" +
-                "  float3 driedDark = float3(0.045, 0.006, 0.009);\\n" +
-                "  float3 driedBrown = float3(0.105, 0.018, 0.015);\\n" +
-                "  float3 driedLight = float3(0.19, 0.038, 0.028);\\n" +
-                "  float redLevel = smoothstep(0.12, 0.65, c.r);\\n" +
-                "  float3 driedRed = mix(driedDark, driedBrown, redLevel);\\n" +
-                "  driedRed = mix(driedRed, driedLight, smoothstep(0.65, 0.95, c.r) * 0.25);\\n" +
-                "  mapped = mix(mapped, driedRed, redMask * 0.96);\\n" +
-                "  float grain = handleHash(floor(effectCoord)) - 0.5;\\n" +
-                "  float fineGrain = handleHash(floor(effectCoord * 1.7) + 19.0) - 0.5;\\n" +
-                "  mapped += grain * 0.045;\\n" +
-                "  mapped += fineGrain * 0.018;\\n" +
-                "  mapped = clamp(mapped, 0.0, 1.0);\\n" +
-                "  o = mix(float3(c.rgb), mapped, clamp(intensity, 0.0, 1.0));\\n")
+            Look.HANDLE -> sb.append("  float y = handleLum(float3(c.rgb));\n" +
+                "  float contrast = clamp((y - 0.30) * 1.65 + 0.30, 0.0, 1.0);\n" +
+                "  contrast = smoothstep(0.015, 0.88, contrast);\n" +
+                "  float3 black = float3(0.004, 0.006, 0.012);\n" +
+                "  float3 blue = float3(0.20, 0.34, 0.53);\n" +
+                "  float3 pale = float3(0.40, 0.55, 0.73);\n" +
+                "  float3 mapped = mix(black, blue, contrast);\n" +
+                "  mapped = mix(mapped, pale, smoothstep(0.55, 0.96, contrast) * 0.42);\n" +
+                "  float other = max(c.g, c.b);\n" +
+                "  float redDominance = c.r - other;\n" +
+                "  float saturation = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));\n" +
+                "  float redMask = smoothstep(0.035, 0.19, redDominance);\n" +
+                "  redMask *= smoothstep(0.055, 0.24, saturation);\n" +
+                "  float3 driedDark = float3(0.045, 0.006, 0.009);\n" +
+                "  float3 driedBrown = float3(0.105, 0.018, 0.015);\n" +
+                "  float3 driedLight = float3(0.19, 0.038, 0.028);\n" +
+                "  float redLevel = smoothstep(0.12, 0.65, c.r);\n" +
+                "  float3 driedRed = mix(driedDark, driedBrown, redLevel);\n" +
+                "  driedRed = mix(driedRed, driedLight, smoothstep(0.65, 0.95, c.r) * 0.25);\n" +
+                "  mapped = mix(mapped, driedRed, redMask * 0.96);\n" +
+                "  float grain = handleHash(floor(effectCoord)) - 0.5;\n" +
+                "  float fineGrain = handleHash(floor(effectCoord * 1.7) + 19.0) - 0.5;\n" +
+                "  mapped += grain * 0.045;\n" +
+                "  mapped += fineGrain * 0.018;\n" +
+                "  mapped = clamp(mapped, 0.0, 1.0);\n" +
+                "  o = mix(float3(c.rgb), mapped, clamp(intensity, 0.0, 1.0));\n")
+            Look.DOLLIE -> sb.append("  float dollieLum = dot(float3(c.rgb), float3(0.299, 0.587, 0.114)); float bands = fract(dollieLum * 8.0); float edge = 1.0 - smoothstep(0.0, 0.10, min(bands, 1.0 - bands)); float3 low = float3(0.015, 0.02, 0.12); float3 mid = float3(0.05, 0.8, 0.75); float3 high = float3(1.0, 0.22, 0.08); float3 mapped = mix(low, mid, smoothstep(0.05, 0.55, dollieLum)); mapped = mix(mapped, high, smoothstep(0.55, 0.95, dollieLum)); mapped += edge * 0.8; o = clamp(mapped, 0.0, 1.0);\n")
             Look.SCAR_TISSUE -> sb.append("  half4 n = sourceImage.eval(fragCoord + float2(0.0, -4.0)); half4 s = sourceImage.eval(fragCoord + float2(0.0, 4.0)); half4 e = sourceImage.eval(fragCoord + float2(4.0, 0.0)); half4 w = sourceImage.eval(fragCoord + float2(-4.0, 0.0)); float scarLum = dot(c.rgb, float3(0.299, 0.587, 0.114)); float ln = dot(float3(n.rgb), float3(0.299, 0.587, 0.114)); float ls = dot(float3(s.rgb), float3(0.299, 0.587, 0.114)); float le = dot(float3(e.rgb), float3(0.299, 0.587, 0.114)); float lw = dot(float3(w.rgb), float3(0.299, 0.587, 0.114)); float ridge = abs(ln - ls) + abs(le - lw); float scar = smoothstep(0.06, 0.42, ridge); float3 dark = float3(0.012, 0.008, 0.018); float3 tissue = float3(0.32, 0.075, 0.095); float3 ash = float3(0.82, 0.69, 0.57); float3 base = mix(dark, tissue, smoothstep(0.08, 0.58, scarLum)); base = mix(base, ash, smoothstep(0.62, 0.95, scarLum)); o = mix(base, dark, scar * 0.85); o += ash * smoothstep(0.28, 0.65, ridge) * 0.22;\n")
             Look.NEGATIVE -> sb.append("  o = 1.0 - c.rgb;\n")
             Look.GREY -> sb.append("  o = float3(l);\n")
