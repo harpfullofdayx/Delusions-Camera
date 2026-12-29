@@ -101,9 +101,10 @@ class SelfieSegmentationEngine(
         val pixels = IntArray(maskWidth * maskHeight)
         for (index in pixels.indices) {
             val personConfidence = buffer.getFloat().coerceIn(0f, 1f)
-            // Match Google's confidence-mask visualization: retain soft boundaries.
-            val alpha = ((personConfidence - 0.15f) / 0.75f * 150f)
-                .toInt().coerceIn(0, 150)
+            // Keep the overlay strictly on the detected person. A narrow feather band
+            // preserves natural edges without tinting the background.
+            val alpha = ((personConfidence - 0.52f) / 0.28f * 196f)
+                .toInt().coerceIn(0, 196)
             pixels[index] = Color.argb(alpha, 225, 28, 48)
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
