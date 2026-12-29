@@ -56,6 +56,7 @@ internal object GpuLookRenderer {
             // AGSL coordinates are normalized to the live PreviewView-sized virtual canvas.
             setFloatUniform("resolution", width.toFloat() / scale, height.toFloat() / scale)
             if (shaderSource.contains("uniform float spatialScale;")) setFloatUniform("spatialScale", scale)
+            if (shaderSource.contains("uniform float intensity;")) setFloatUniform("intensity", 1f)
         }
         val node = RenderNode("DELUSIONS_StillPhoto")
         node.setPosition(0, 0, width, height)
