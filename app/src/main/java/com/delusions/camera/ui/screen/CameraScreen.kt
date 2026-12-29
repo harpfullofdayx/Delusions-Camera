@@ -134,6 +134,7 @@ import com.delusions.camera.state.CameraSessionState
 import com.delusions.camera.state.FlashSetting
 import com.delusions.camera.state.LookState
 import com.delusions.camera.state.MonitorState
+import com.delusions.camera.segmentation.SelfieSegmentationEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -165,6 +166,17 @@ private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
     val width = parts[0].toIntOrNull() ?: return null
     val height = parts[1].toIntOrNull() ?: return null
     return parsed.firstOrNull { it.width == width && it.height == height }
+}
+
+private fun createMlKitOverlay(confidence: FloatArray, width: Int, height: Int, backgroundTarget: Boolean): Bitmap {
+    val pixels = IntArray(width * height)
+    for (index in pixels.indices) {
+        val personConfidence = confidence[index].coerceIn(0f, 1f)
+        val selectedConfidence = if (backgroundTarget) 1f - personConfidence else personConfidence
+        val alpha = (selectedConfidence * 178f).toInt().coerceIn(0, 178)
+        pixels[index] = android.graphics.Color.argb(alpha, 225, 28, 48)
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 }
 
 @OptIn(ExperimentalCamera2Interop::class)
@@ -200,6 +212,33 @@ fun CameraScreen(
     var boundProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var boundPreview by remember { mutableStateOf<Preview?>(null) }
     var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    val mlKitEngine = remember { SelfieSegmentationEngine() }
+    var mlKitPanelOpen by remember { mutableStateOf(false) }
+    var mlKitBusy by remember { mutableStateOf(false) }
+    var mlKitStatus by remember { mutableStateOf("READY") }
+    var mlKitConfidence by remember { mutableStateOf<FloatArray?>(null) }
+    var mlKitMaskWidth by remember { mutableIntStateOf(0) }
+    var mlKitMaskHeight by remember { mutableIntStateOf(0) }
+    var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
+    var mlKitBackgroundTarget by remember { mutableStateOf(false) }
+    var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    DisposableEffect(mlKitEngine) {
+        onDispose { mlKitEngine.close() }
+    }
+
+    LaunchedEffect(mlKitConfidence, mlKitBackgroundTarget) {
+        val confidence = mlKitConfidence
+        if (confidence == null) {
+            mlKitOverlayBitmap = null
+        } else {
+            val width = mlKitMaskWidth
+            val height = mlKitMaskHeight
+            mlKitOverlayBitmap = withContext(Dispatchers.Default) {
+                createMlKitOverlay(confidence, width, height, mlKitBackgroundTarget)
+            }
+        }
+    }
 
     // A PreviewView can leave composition when the user opens another screen.
     // Release only the use cases owned by this composable, not every CameraX use case.
@@ -267,6 +306,15 @@ fun CameraScreen(
             }
         )
 
+        mlKitOverlayBitmap?.let { maskBitmap ->
+            Image(
+                bitmap = maskBitmap.asImageBitmap(),
+                contentDescription = "ML Kit segmentation overlay",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
         AnimatedVisibility(
             visible = captureFeedback,
             enter = fadeIn(),
@@ -290,6 +338,126 @@ fun CameraScreen(
             active = true,
             modifier = Modifier.fillMaxSize()
         )
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(CameraTokens.Space.sm),
+            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        if (mlKitPanelOpen) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
+                        RoundedCornerShape(CameraTokens.Radius.panel)
+                    )
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mlKitPanelOpen = !mlKitPanelOpen
+                    }
+                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
+            ) {
+                Text(
+                    "ML KIT",
+                    color = if (mlKitPanelOpen) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
+                    fontSize = CameraTokens.Type.telemetry,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = CameraTokens.Type.telemetryTracking
+                )
+            }
+
+            if (mlKitPanelOpen) {
+                Surface(
+                    color = CameraTokens.Palette.scrim.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
+                    tonalElevation = 0.dp
+                ) {
+                    Column(
+                        modifier = Modifier.widthIn(min = 190.dp, max = 248.dp).padding(CameraTokens.Space.sm),
+                        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+                    ) {
+                        Text(
+                            "SELFIE SEGMENTATION",
+                            color = CameraTokens.Palette.primary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = CameraTokens.Type.telemetryTracking
+                        )
+                        Text(
+                            mlKitStatus,
+                            color = if (mlKitBusy) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Button(
+                            onClick = {
+                                val frame = previewView?.bitmap
+                                if (frame == null || frame.width <= 0 || frame.height <= 0) {
+                                    mlKitStatus = "PREVIEW FRAME UNAVAILABLE"
+                                } else if (!mlKitBusy) {
+                                    mlKitBusy = true
+                                    mlKitStatus = "ANALYZING FRAME…"
+                                    mlKitEngine.process(
+                                        frame,
+                                        onSuccess = { result ->
+                                            mlKitConfidence = result.confidence
+                                            mlKitMaskWidth = result.width
+                                            mlKitMaskHeight = result.height
+                                            mlKitLatencyMs = result.processingTimeMs
+                                            mlKitBackgroundTarget = false
+                                            mlKitBusy = false
+                                            mlKitStatus = "MASK READY · ${result.processingTimeMs} MS"
+                                            DebugLog.info("ML_KIT", "Selfie mask ${result.width}x${result.height} · ${result.processingTimeMs}ms")
+                                        },
+                                        onFailure = { message ->
+                                            mlKitBusy = false
+                                            mlKitStatus = "FAILED · ${message.take(48)}"
+                                            DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
+                                        }
+                                    )
+                                }
+                            },
+                            enabled = !mlKitBusy,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
+                            contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
+                        ) {
+                            Text(if (mlKitBusy) "PROCESSING…" else "ANALYZE FRAME", fontSize = CameraTokens.Type.micro)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
+                            TextButton(
+                                onClick = { mlKitBackgroundTarget = false },
+                                enabled = mlKitConfidence != null,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("PERSON", fontSize = CameraTokens.Type.micro) }
+                            TextButton(
+                                onClick = { mlKitBackgroundTarget = true },
+                                enabled = mlKitConfidence != null,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("BACKGROUND", fontSize = CameraTokens.Type.micro) }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (mlKitConfidence == null) "NO MASK" else "${mlKitMaskWidth}×${mlKitMaskHeight} · ${mlKitLatencyMs}ms",
+                                color = CameraTokens.Palette.secondary,
+                                fontSize = CameraTokens.Type.micro,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                mlKitConfidence = null
+                                mlKitStatus = "READY"
+                                mlKitBackgroundTarget = false
+                            }) { Text("CLEAR", fontSize = CameraTokens.Type.micro) }
+                        }
+                        Text(
+                            "PERSON / BACKGROUND MASK · NOT FACE ID",
+                            color = CameraTokens.Palette.secondary,
+                            fontSize = 9.sp,
+                            letterSpacing = CameraTokens.Type.telemetryTracking
+                        )
+                    }
+                }
+            }
+        }
+
         // The viewfinder remains live while image processing runs in the background.
         if (monitorState.falseColor) {
             Text(
