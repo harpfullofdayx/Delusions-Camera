@@ -7,21 +7,24 @@ on:
       - refactor/look-modules
       - delusions_design_revamp_experimental
 
-permissions:
-  contents: write
-
 jobs:
   assemble-debug:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - name: Checkout SHA-256 repository
+      - name: Checkout SHA-256 repository without persisting credentials
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git init --object-format=sha256
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer ${GH_TOKEN}"
           git fetch --no-tags origin "${GITHUB_SHA}"
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GH_TOKEN
           git checkout --detach FETCH_HEAD
 
       - name: Set up Java 17
@@ -45,6 +48,27 @@ jobs:
           mkdir -p release
           cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_DesignRevamp_Experimental_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
           test -s "release/DELUSIONS_DesignRevamp_Experimental_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK for isolated release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: delusions-debug-apk
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-prerelease:
+    needs: assemble-debug
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: delusions-debug-apk
+          path: release
 
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v2
