@@ -41,21 +41,22 @@ object SelfieSegmentationEngine {
         val mainExecutor = androidx.core.content.ContextCompat.getMainExecutor(appContext)
 
         worker.execute {
-            var source: Bitmap? = null
-            var segmenter: com.google.mlkit.vision.segmentation.Segmenter? = null
+            var decodedSource: Bitmap? = null
+            var createdSegmenter: com.google.mlkit.vision.segmentation.Segmenter? = null
             try {
-                source = decodeUprightBitmap(appContext, uri)
+                val source = decodeUprightBitmap(appContext, uri)
                     ?: throw IllegalArgumentException("The selected image could not be decoded")
+                decodedSource = source
 
                 val options = SelfieSegmenterOptions.Builder()
                     .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
                     .enableRawSizeMask()
                     .build()
-                segmenter = Segmentation.getClient(options)
+                val activeSegmenter = Segmentation.getClient(options)
+                createdSegmenter = activeSegmenter
 
                 val input = InputImage.fromBitmap(source, 0)
                 val startedAt = SystemClock.elapsedRealtime()
-                val activeSegmenter = segmenter
 
                 activeSegmenter.process(input)
                     .addOnSuccessListener { mask ->
@@ -70,29 +71,32 @@ object SelfieSegmentationEngine {
                                 maskWidth = mask.width,
                                 maskHeight = mask.height
                             )
-                            segmenter.close()
-                            segmenter = null
+                            activeSegmenter.close()
+                            createdSegmenter = null
+                            decodedSource = null
                             mainExecutor.execute { onSuccess(result) }
                         } catch (error: Exception) {
-                            segmenter.close()
-                            segmenter = null
+                            activeSegmenter.close()
+                            createdSegmenter = null
                             source.recycle()
+                            decodedSource = null
                             mainExecutor.execute {
                                 onFailure(error.message ?: "Could not read the segmentation mask")
                             }
                         }
                     }
                     .addOnFailureListener { error ->
-                        segmenter.close()
-                        segmenter = null
+                        activeSegmenter.close()
+                        createdSegmenter = null
                         source.recycle()
+                        decodedSource = null
                         mainExecutor.execute {
                             onFailure(error.message ?: "ML Kit segmentation failed")
                         }
                     }
             } catch (error: Exception) {
-                runCatching { segmenter?.close() }
-                source?.recycle()
+                runCatching { createdSegmenter?.close() }
+                decodedSource?.recycle()
                 mainExecutor.execute {
                     onFailure(error.message ?: error.javaClass.simpleName)
                 }
