@@ -1,73 +1,128 @@
+/*
+ * Adapted from Google's ML Kit Vision Quickstart.
+ * Copyright 2020 Google LLC. Licensed under the Apache License, Version 2.0.
+ * https://www.apache.org/licenses/LICENSE-2.0
+ */
 package com.delusions.camera.segmentation
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Matrix
 import android.os.SystemClock
+import androidx.camera.core.ImageProxy
+import androidx.camera.view.PreviewView
+import androidx.camera.view.transform.CoordinateTransform
+import androidx.camera.view.transform.ImageProxyTransformFactory
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Camera-preview proof of concept. Processes one explicitly requested frame;
- * it does not add an ImageAnalysis stream or change the capture pipeline.
+ * CameraX stream processor based on Google's SegmenterProcessor / SegmentationGraphic.
+ * The caller owns ImageProxy lifetime; every frame is closed after ML Kit completes.
  */
-class SelfieSegmentationEngine : AutoCloseable {
-    data class Result(
-        val confidence: FloatArray,
-        val width: Int,
-        val height: Int,
-        val processingTimeMs: Long
-    )
-
+class SelfieSegmentationEngine(
+    private val onMask: (Bitmap, Long) -> Unit,
+    private val onError: (String) -> Unit
+) : AutoCloseable {
+    private val enabled = AtomicBoolean(false)
+    private val transformFactory = ImageProxyTransformFactory().apply {
+        setUsingCropRect(true)
+        setUsingRotationDegrees(true)
+    }
     private val segmenter = Segmentation.getClient(
         SelfieSegmenterOptions.Builder()
-            .setDetectorMode(SelfieSegmenterOptions.SINGLE_IMAGE_MODE)
+            .setDetectorMode(SelfieSegmenterOptions.STREAM_MODE)
             .enableRawSizeMask()
             .build()
     )
 
-    fun process(
-        bitmap: Bitmap,
-        onSuccess: (Result) -> Unit,
-        onFailure: (String) -> Unit
-    ) {
+    fun setEnabled(value: Boolean) {
+        enabled.set(value)
+    }
+
+    fun analyze(imageProxy: ImageProxy, previewView: PreviewView) {
+        if (!enabled.get()) {
+            imageProxy.close()
+            return
+        }
+        val mediaImage = imageProxy.image
+        if (mediaImage == null) {
+            imageProxy.close()
+            return
+        }
+
         val startedAt = SystemClock.elapsedRealtime()
         try {
-            segmenter.process(InputImage.fromBitmap(bitmap, 0))
+            val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+            segmenter.process(input)
                 .addOnSuccessListener { mask ->
                     try {
-                        onSuccess(readMask(mask, SystemClock.elapsedRealtime() - startedAt))
+                        if (enabled.get()) {
+                            val bitmap = createPreviewMask(mask, imageProxy, previewView)
+                            if (bitmap != null) onMask(bitmap, SystemClock.elapsedRealtime() - startedAt)
+                        }
                     } catch (error: Exception) {
-                        onFailure(error.message ?: "Could not read ML Kit mask")
-                    } finally {
-                        if (!bitmap.isRecycled) bitmap.recycle()
+                        onError(error.message ?: "Could not render segmentation mask")
                     }
                 }
                 .addOnFailureListener { error ->
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                    onFailure(error.message ?: "ML Kit segmentation failed")
+                    onError(error.message ?: "ML Kit segmentation failed")
+                }
+                .addOnCompleteListener {
+                    imageProxy.close()
                 }
         } catch (error: Exception) {
-            if (!bitmap.isRecycled) bitmap.recycle()
-            onFailure(error.message ?: error.javaClass.simpleName)
+            imageProxy.close()
+            onError(error.message ?: error.javaClass.simpleName)
         }
     }
 
-    private fun readMask(mask: SegmentationMask, elapsedMs: Long): Result {
-        val width = mask.width
-        val height = mask.height
-        require(width > 0 && height > 0) { "ML Kit returned an empty mask" }
+    private fun createPreviewMask(
+        mask: SegmentationMask,
+        imageProxy: ImageProxy,
+        previewView: PreviewView
+    ): Bitmap? {
+        val target = previewView.outputTransform ?: return null
+        val viewWidth = previewView.width
+        val viewHeight = previewView.height
+        if (viewWidth <= 0 || viewHeight <= 0) return null
+
+        val maskWidth = mask.width
+        val maskHeight = mask.height
+        if (maskWidth <= 0 || maskHeight <= 0) return null
+
         val buffer = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
         buffer.rewind()
-        val confidence = FloatArray(width * height)
-        for (index in confidence.indices) {
-            confidence[index] = buffer.getFloat().coerceIn(0f, 1f)
+        val pixels = IntArray(maskWidth * maskHeight)
+        for (index in pixels.indices) {
+            val personConfidence = buffer.getFloat().coerceIn(0f, 1f)
+            // Match Google's confidence-mask visualization: retain soft boundaries.
+            val alpha = ((personConfidence - 0.15f) / 0.75f * 150f)
+                .toInt().coerceIn(0, 150)
+            pixels[index] = Color.argb(alpha, 225, 28, 48)
         }
-        return Result(confidence, width, height, elapsedMs)
+        val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
+        val output = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888)
+        val matrix = Matrix().apply {
+            setScale(
+                imageProxy.width.toFloat() / maskWidth,
+                imageProxy.height.toFloat() / maskHeight
+            )
+        }
+        val source = transformFactory.getOutputTransform(imageProxy)
+        CoordinateTransform(source, target).transform(matrix)
+        Canvas(output).drawBitmap(maskBitmap, matrix, null)
+        maskBitmap.recycle()
+        return output
     }
 
     override fun close() {
+        enabled.set(false)
         segmenter.close()
     }
 }
