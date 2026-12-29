@@ -12,8 +12,8 @@ android {
         applicationId = "com.delusions.camera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 76
-        versionName = "0.25.4"
+        versionCode = 77
+        versionName = "0.25.5"
     }
 
     signingConfigs {
@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
