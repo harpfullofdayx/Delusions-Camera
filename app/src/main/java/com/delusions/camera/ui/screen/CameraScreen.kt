@@ -588,14 +588,15 @@ fun CameraScreen(
         // share the PreviewView's ViewPort. PreviewView.viewPort is null until layout
         // has produced a real output geometry, so never bind ImageAnalysis without it.
         var sharedViewPort = view.viewPort
-        repeat(300) {
-            if (view.width <= 0 || view.height <= 0 || sharedViewPort == null) {
-                delay(16)
-                sharedViewPort = view.viewPort
-            }
+        var viewportWaitFrames = 0
+        while ((view.width <= 0 || view.height <= 0 || sharedViewPort == null) && viewportWaitFrames < 300) {
+            delay(16)
+            sharedViewPort = view.viewPort
+            viewportWaitFrames++
         }
         if (requestId != bindGeneration) return@LaunchedEffect
-        if (view.width <= 0 || view.height <= 0 || sharedViewPort == null) {
+        val stableViewPort = sharedViewPort
+        if (view.width <= 0 || view.height <= 0 || stableViewPort == null) {
             cameraState.status = "PREVIEW GEOMETRY UNAVAILABLE · CAMERA NOT BOUND"
             DebugLog.error("SEGMENTATION", "Refusing CameraX bind: PreviewView has no stable ViewPort; coordinate mapping would be undefined")
             return@LaunchedEffect
@@ -665,12 +666,12 @@ fun CameraScreen(
                 val selector = if (targetCameraId != null) CameraCapabilities.cameraSelectorForId(targetCameraId)
                     else CameraSelector.DEFAULT_BACK_CAMERA
                 val requestedUseCases = UseCaseGroup.Builder().apply {
-                    setViewPort(sharedViewPort)
+                    setViewPort(stableViewPort)
                     addUseCase(preview)
                     addUseCase(imageCapture)
                     addUseCase(imageAnalysis)
                 }.build()
-                DebugLog.info("RENDER_PARITY", "CameraX shared ViewPort=" + (sharedViewPort != null) + " · PreviewView=" + view.width + "x" + view.height)
+                DebugLog.info("RENDER_PARITY", "CameraX shared ViewPort=true" + " · PreviewView=" + view.width + "x" + view.height)
                 val bound = try {
                     provider.bindToLifecycle(lifecycleOwner, selector, requestedUseCases)
                 } catch (requestedError: Exception) {
@@ -692,7 +693,7 @@ fun CameraScreen(
                         )
                     }
                     val fallbackCapture = fallbackCaptureBuilder.build()
-                    val fallbackViewPort = sharedViewPort
+                    val fallbackViewPort = stableViewPort
                     val fallbackUseCases = UseCaseGroup.Builder().apply {
                         setViewPort(fallbackViewPort)
                         addUseCase(fallbackPreview)
