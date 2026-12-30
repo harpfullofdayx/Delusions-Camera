@@ -163,7 +163,8 @@ object LookPhotoSaver {
                 onProgress = { stage, value ->
                     val weighted = when (stage) {
                         "DECODING" -> value * 0.12f
-                        "PROCESSING" -> 0.12f + value * 0.68f
+                        "SEGMENTING" -> 0.12f + value * 0.12f
+                        "PROCESSING" -> 0.24f + value * 0.56f
                         "ENCODING" -> 0.80f + value * 0.13f
                         "METADATA" -> 0.93f + value * 0.03f
                         "SAVING" -> 0.96f + value * 0.04f

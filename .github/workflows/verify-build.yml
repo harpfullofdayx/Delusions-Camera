@@ -6,6 +6,7 @@ on:
     branches:
       - refactor/look-modules
       - delusions_design_revamp_experimental
+      - ML-Tweaks-Testing
 
 jobs:
   assemble-debug:
