@@ -26,8 +26,16 @@ import java.util.concurrent.atomic.AtomicBoolean
  * CameraX stream processor based on Google's SegmenterProcessor / SegmentationGraphic.
  * The caller owns ImageProxy lifetime; every frame is closed after ML Kit completes.
  */
+data class PreviewMaskFrame(
+    val bitmap: Bitmap,
+    /** Maps PreviewView pixels back into the ImageAnalysis buffer coordinate space. */
+    val previewToAnalysis: Matrix,
+    /** Maps camera sensor coordinates into the ImageAnalysis buffer. */
+    val sensorToAnalysis: Matrix
+)
+
 class SelfieSegmentationEngine(
-    private val onMask: (Bitmap, Long) -> Unit,
+    private val onMask: (PreviewMaskFrame, Long) -> Unit,
     private val onError: (String) -> Unit
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
@@ -66,8 +74,8 @@ class SelfieSegmentationEngine(
                 .addOnSuccessListener { mask ->
                     try {
                         if (enabled.get()) {
-                            val bitmap = createPreviewMask(mask, imageProxy, previewView)
-                            if (bitmap != null) onMask(bitmap, SystemClock.elapsedRealtime() - startedAt)
+                            val frame = createPreviewMask(mask, imageProxy, previewView)
+                            if (frame != null) onMask(frame, SystemClock.elapsedRealtime() - startedAt)
                         }
                     } catch (error: Exception) {
                         onError(error.message ?: "Could not render segmentation mask")
@@ -89,7 +97,7 @@ class SelfieSegmentationEngine(
         mask: SegmentationMask,
         imageProxy: ImageProxy,
         previewView: PreviewView
-    ): Bitmap? {
+    ): PreviewMaskFrame? {
         val target = previewView.outputTransform ?: return null
         val viewWidth = previewView.width
         val viewHeight = previewView.height
@@ -146,8 +154,49 @@ class SelfieSegmentationEngine(
             setConcat(imageToPreview, maskToRotatedImage)
         }
         Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
+
+        // CoordinateTransform above uses the rotated ImageProxy coordinate space because
+        // transformFactory.setUsingRotationDegrees(true). CameraX sensor-to-buffer matrices,
+        // however, use the actual ImageAnalysis buffer coordinates. Convert PreviewView back
+        // through the inverse rotation so both matrices describe the same coordinate system.
+        val previewToRotated = Matrix()
+        if (!imageToPreview.invert(previewToRotated)) {
+            maskBitmap.recycle()
+            output.recycle()
+            return null
+        }
+        val rotatedToAnalysis = Matrix().apply {
+            val values = when (rotation) {
+                90 -> floatArrayOf(
+                    0f, 1f, 0f,
+                    -1f, 0f, rawHeight.toFloat(),
+                    0f, 0f, 1f
+                )
+                180 -> floatArrayOf(
+                    -1f, 0f, rawWidth.toFloat(),
+                    0f, -1f, rawHeight.toFloat(),
+                    0f, 0f, 1f
+                )
+                270 -> floatArrayOf(
+                    0f, -1f, rawWidth.toFloat(),
+                    1f, 0f, 0f,
+                    0f, 0f, 1f
+                )
+                else -> floatArrayOf(
+                    1f, 0f, 0f,
+                    0f, 1f, 0f,
+                    0f, 0f, 1f
+                )
+            }
+            setValues(values)
+        }
+        val previewToAnalysis = Matrix().apply {
+            setConcat(rotatedToAnalysis, previewToRotated)
+        }
+        val sensorToAnalysis = imageProxy.getSensorToBufferTransform()
+
         maskBitmap.recycle()
-        return output
+        return PreviewMaskFrame(output, previewToAnalysis, sensorToAnalysis)
     }
 
     private fun softenMask(width: Int, height: Int, source: FloatArray): FloatArray {
