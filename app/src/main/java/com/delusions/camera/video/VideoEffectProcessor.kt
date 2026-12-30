@@ -320,11 +320,13 @@ class VideoEffectProcessor : SurfaceProcessor {
             val analysisToVirtual = Matrix().apply {
                 setConcat(physicalToVirtual, analysisToEffect)
             }
-            val virtualToAnalysis = Matrix()
-            if (!analysisToVirtual.invert(virtualToAnalysis)) return
-
+            // Shader local matrices describe the bitmap's local-to-canvas transform.
+            // analysisToVirtual maps raw ImageAnalysis bitmap coordinates into the
+            // virtual output canvas, so pass it directly. Supplying its inverse makes
+            // the mask transform run in the wrong direction (commonly leaving the
+            // subject mask displaced toward one side in landscape video).
             val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            maskShader.setLocalMatrix(virtualToAnalysis)
+            maskShader.setLocalMatrix(analysisToVirtual)
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }
