@@ -53,7 +53,7 @@ class VideoEffectProcessor : SurfaceProcessor {
         val referenceHeight: Int
     )
 
-    private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0, false)
+    private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0)
     private var mask: Bitmap? = null
     private var maskPreviewToAnalysis: Matrix? = null
     private var maskSensorToAnalysis: Matrix? = null
