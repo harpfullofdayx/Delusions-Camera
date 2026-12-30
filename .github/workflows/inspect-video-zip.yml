@@ -53,7 +53,7 @@ jobs:
               except ValueError:
                   raise SystemExit("Could not locate build workflow branch list")
               lines.insert(index + 1, "      - Video-mode-testing")
-              path.write_text("\\n".join(lines) + "\\n")
+              path.write_text(chr(10).join(lines) + chr(10))
           PY
 
           git config user.name "github-actions[bot]"
