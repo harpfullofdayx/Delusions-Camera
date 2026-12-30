@@ -27,9 +27,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The caller owns ImageProxy lifetime; every frame is closed after ML Kit completes.
  */
 data class PreviewMaskFrame(
+    /** Mask rasterized in PreviewView coordinates for the live overlay. */
     val bitmap: Bitmap,
-    /** Maps PreviewView pixels back into the ImageAnalysis buffer coordinate space. */
-    val previewToAnalysis: Matrix,
+    /** The same mask rasterized directly in raw ImageAnalysis buffer coordinates for video. */
+    val analysisBitmap: Bitmap,
     /** Maps camera sensor coordinates into the ImageAnalysis buffer. */
     val sensorToAnalysis: Matrix
 )
@@ -40,12 +41,12 @@ class SelfieSegmentationEngine(
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
     private val transformFactory = ImageProxyTransformFactory().apply {
-        // ML Kit's mask coordinates are already in the rotated InputImage space.
-        // Do not rotate them again in CameraX's OutputTransform. The explicit
-        // rotatedToAnalysis matrix below is the single conversion back to the raw buffer.
-        // Keep the full buffer because ML Kit processes the media.Image, not cropRect.
+        // ML Kit returns segmentation coordinates in the rotated input-image space.
+        // CameraX's transform must use the matching rotation when mapping those coordinates
+        // into PreviewView. The separate rotatedToAnalysis matrix below is only used to
+        // rasterize a second mask in the raw ImageAnalysis buffer for the video compositor.
         setUsingCropRect(false)
-        setUsingRotationDegrees(false)
+        setUsingRotationDegrees(true)
     }
     private val segmenter = Segmentation.getClient(
         SelfieSegmenterOptions.Builder()
@@ -145,10 +146,8 @@ class SelfieSegmentationEngine(
             )
         }
 
-        // ML Kit's mask is already in the rotated InputImage coordinate space.
-        // The transform factory deliberately has rotation disabled, as required for
-        // coordinates that are already rotated. CoordinateTransform maps that space to
-        // PreviewView; the inverse below then converts PreviewView back to raw analysis space.
+        // ML Kit's mask is already rotated. CameraX's source transform uses the same
+        // rotation so this matrix maps the mask into PreviewView coordinates.
         val source = transformFactory.getOutputTransform(imageProxy)
         val imageToPreview = Matrix()
         CoordinateTransform(source, target).transform(imageToPreview)
@@ -157,15 +156,9 @@ class SelfieSegmentationEngine(
         }
         Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
 
-        // The mask and PreviewView mapping are in ML Kit's rotated input-image space.
-        // CameraX sensor-to-buffer matrices use the unrotated ImageAnalysis buffer space.
-        // Convert PreviewView back through the inverse rotation before composing the matrices.
-        val previewToRotated = Matrix()
-        if (!imageToPreview.invert(previewToRotated)) {
-            maskBitmap.recycle()
-            output.recycle()
-            return null
-        }
+        // Video must not reuse the PreviewView-sized raster: the preview can be portrait
+        // while VideoCapture is landscape. Build a second mask in raw ImageAnalysis buffer
+        // coordinates, then let CameraX sensor transforms map it into the video output.
         val rotatedToAnalysis = Matrix().apply {
             val values = when (rotation) {
                 90 -> floatArrayOf(
@@ -191,13 +184,15 @@ class SelfieSegmentationEngine(
             }
             setValues(values)
         }
-        val previewToAnalysis = Matrix().apply {
-            setConcat(rotatedToAnalysis, previewToRotated)
+        val maskToAnalysis = Matrix().apply {
+            setConcat(rotatedToAnalysis, maskToRotatedImage)
         }
+        val analysisBitmap = Bitmap.createBitmap(rawWidth, rawHeight, Bitmap.Config.ARGB_8888)
+        Canvas(analysisBitmap).drawBitmap(maskBitmap, maskToAnalysis, Paint(Paint.FILTER_BITMAP_FLAG))
         val sensorToAnalysis = imageProxy.imageInfo.sensorToBufferTransformMatrix
 
         maskBitmap.recycle()
-        return PreviewMaskFrame(output, previewToAnalysis, sensorToAnalysis)
+        return PreviewMaskFrame(output, analysisBitmap, sensorToAnalysis)
     }
 
     private fun softenMask(width: Int, height: Int, source: FloatArray): FloatArray {
