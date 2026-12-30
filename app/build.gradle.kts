@@ -12,8 +12,8 @@ android {
         applicationId = "com.delusions.camera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 76
-        versionName = "0.25.4"
+        versionCode = 77
+        versionName = "0.25.5"
 
         // Experimental distribution: ship only ARM64; CI also records the resolved runtime dependency tree.
         ndk {
