@@ -251,6 +251,7 @@ private fun DelusionsApp() {
     var profileName by remember { mutableStateOf("") }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoMode by remember { mutableStateOf(false) }
+    var mlKitStreaming by remember { mutableStateOf(false) }
     val video = remember { VideoRecorderController() }
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(context, "Video will be recorded without sound", Toast.LENGTH_LONG).show()
@@ -448,8 +449,8 @@ private fun DelusionsApp() {
             Column(
             Modifier.widthIn(max = if (wideScreen) CameraTokens.Control.viewfinderMaxWidth else CameraTokens.Control.viewfinderMaxWidth).fillMaxSize().align(Alignment.Center)
                 .background(Bg).padding(horizontal = if (wideScreen) CameraTokens.Space.xl else CameraTokens.Space.sm)
-                .padding(top = if (compactHeight) CameraTokens.Space.xs else CameraTokens.Space.sm, bottom = CameraTokens.Space.lg),
-            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
+                .padding(top = if (compactHeight) CameraTokens.Space.zero else CameraTokens.Space.xs),
+            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
         ) {
             // REVAMP 2.0: compact brand rail keeps the viewfinder visually dominant.
             Row(
@@ -509,6 +510,7 @@ private fun DelusionsApp() {
                     onResolutionApplied = { actualCaptureResolution = it },
                     videoMode = videoMode,
                     video = video,
+                    mlKitStreaming = mlKitStreaming,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
@@ -708,7 +710,7 @@ private fun DelusionsApp() {
                             },
                             onBack = { showLooks = false }
                         )
-                        showImageControls -> ImageControlScreen(value = adjustments, onChange = { adjustments = it }, onReset = { adjustments = ImageAdjustments.DEFAULT }, onBack = { showImageControls = false })
+                        showImageControls -> ImageControlScreen(value = adjustments, onChange = { adjustments = it }, onReset = { adjustments = ImageAdjustments.DEFAULT }, segmentationTarget = segmentationTarget, onSegmentationTargetChange = { segmentationTarget = it }, mlKitStreaming = mlKitStreaming, onMlKitStreamingChange = { mlKitStreaming = it }, onBack = { showImageControls = false })
                         showProfiles -> ProfilesScreen(
                             profiles = profiles,
                             onExport = { exportProfilesLauncher.launch("DELUSIONS_PROFILES.json") },
@@ -1329,6 +1331,10 @@ private fun ImageControlScreen(
     value: ImageAdjustments,
     onChange: (ImageAdjustments) -> Unit,
     onReset: () -> Unit,
+    segmentationTarget: SegmentationTarget,
+    onSegmentationTargetChange: (SegmentationTarget) -> Unit,
+    mlKitStreaming: Boolean,
+    onMlKitStreamingChange: (Boolean) -> Unit,
     onBack: () -> Unit
  ) {
     val haptics = LocalHapticFeedback.current
@@ -1402,6 +1408,32 @@ private fun ImageControlScreen(
                 })
             }
         )
+        Divider(color = Hairline)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
+                Text("ML KIT · LIVE SEGMENTATION", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold)
+                Text(if (mlKitStreaming) "STREAMING ENABLED" else "STREAMING PAUSED", color = Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
+            }
+            OpticalToggle(checked = mlKitStreaming, onCheckedChange = onMlKitStreamingChange)
+        }
+        Text("CAPTURE REGION", color = Muted, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
+            listOf(SegmentationTarget.NONE, SegmentationTarget.PERSON, SegmentationTarget.BACKGROUND).forEach { target ->
+                val active = segmentationTarget == target
+                Surface(
+                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSegmentationTargetChange(target) },
+                    modifier = Modifier.weight(1f).heightIn(min = CameraTokens.Control.minimumTouchTarget),
+                    color = if (active) Accent else Chip,
+                    contentColor = if (active) OnAccent else Muted,
+                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = CameraTokens.Space.xs, vertical = CameraTokens.Space.sm)) {
+                        Text(when (target) { SegmentationTarget.NONE -> "OFF"; SegmentationTarget.PERSON -> "PERSON"; SegmentationTarget.BACKGROUND -> "BG" }, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, maxLines = 1)
+                    }
+                }
+            }
+        }
     }
 }
 
