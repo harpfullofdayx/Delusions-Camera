@@ -144,7 +144,7 @@ internal object PreviewShaders {
         if (masked) {
             sb.append("  float mask = maskImage.eval(fragCoord).a;\n")
             sb.append("  mask = mix(mask, 1.0 - mask, maskInvert);\n")
-            sb.append("  float blend = smoothstep(0.04, 0.96, mask);\n")
+            sb.append("  float blend = smoothstep(0.08, 0.92, mask);\n")
             sb.append("  return mix(c, half4(half3(o), c.a), blend);\n")
         } else sb.append("  return half4(half3(o), c.a);\n")
         sb.append("}\n")
