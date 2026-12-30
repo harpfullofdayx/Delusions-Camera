@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
@@ -101,11 +102,9 @@ class SelfieSegmentationEngine(
         val pixels = IntArray(maskWidth * maskHeight)
         for (index in pixels.indices) {
             val personConfidence = buffer.getFloat().coerceIn(0f, 1f)
-            // Keep the overlay strictly on the detected person. A narrow feather band
-            // preserves natural edges without tinting the background.
-            val alpha = ((personConfidence - 0.52f) / 0.28f * 196f)
-                .toInt().coerceIn(0, 196)
-            pixels[index] = Color.argb(alpha, 225, 28, 48)
+            // Raw confidence in alpha is shared by the diagnostic overlay and GPU compositor.
+            val alpha = (personConfidence * 255f).toInt().coerceIn(0, 255)
+            pixels[index] = Color.argb(alpha, 255, 255, 255)
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888)
@@ -117,7 +116,7 @@ class SelfieSegmentationEngine(
         }
         val source = transformFactory.getOutputTransform(imageProxy)
         CoordinateTransform(source, target).transform(matrix)
-        Canvas(output).drawBitmap(maskBitmap, matrix, null)
+        Canvas(output).drawBitmap(maskBitmap, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
         maskBitmap.recycle()
         return output
     }
