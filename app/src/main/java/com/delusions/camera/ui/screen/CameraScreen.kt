@@ -219,6 +219,7 @@ fun CameraScreen(
     onResolutionApplied: (String) -> Unit,
     videoMode: Boolean,
     video: VideoRecorderController,
+    mlKitStreaming: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -234,8 +235,6 @@ fun CameraScreen(
     var boundImageAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
     var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     val videoProcessor = remember { if (Build.VERSION.SDK_INT >= 33) VideoEffectProcessor() else null }
-    var mlKitPanelOpen by remember { mutableStateOf(false) }
-    var mlKitStreaming by remember { mutableStateOf(false) }
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -254,8 +253,8 @@ fun CameraScreen(
     }
     val imageAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    LaunchedEffect(mlKitPanelOpen, mlKitStreaming, segmentationTarget) {
-        val active = (mlKitPanelOpen && mlKitStreaming) || segmentationTarget != SegmentationTarget.NONE
+    LaunchedEffect(mlKitStreaming, segmentationTarget) {
+        val active = mlKitStreaming || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
         if (!active) {
@@ -353,7 +352,7 @@ fun CameraScreen(
             factory = { ctx ->
                 PreviewView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    scaleType = PreviewView.ScaleType.FIT_CENTER
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
                     // COMPATIBLE (TextureView) is required: the preview RenderEffect does not work on a SurfaceView.
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -364,7 +363,7 @@ fun CameraScreen(
             }
         )
 
-        if (mlKitPanelOpen && mlKitStreaming) mlKitOverlayBitmap?.let { maskBitmap ->
+        if (mlKitStreaming) mlKitOverlayBitmap?.let { maskBitmap ->
             Image(
                 bitmap = maskBitmap.asImageBitmap(),
                 contentDescription = "ML Kit segmentation overlay",
@@ -399,112 +398,6 @@ fun CameraScreen(
             active = true,
             modifier = Modifier.fillMaxSize()
         )
-        Column(
-            modifier = Modifier.align(Alignment.TopStart).padding(CameraTokens.Space.sm),
-            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
-        ) {
-            Box(
-                modifier = Modifier
-                    .background(
-                        if (mlKitPanelOpen) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
-                        RoundedCornerShape(CameraTokens.Radius.panel)
-                    )
-                    .clickable(role = Role.Button) {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        mlKitPanelOpen = !mlKitPanelOpen
-                    }
-                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
-            ) {
-                Text(
-                    "ML KIT",
-                    color = if (mlKitPanelOpen) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
-                    fontSize = CameraTokens.Type.telemetry,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = CameraTokens.Type.telemetryTracking
-                )
-            }
-
-            if (mlKitPanelOpen) {
-                Surface(
-                    color = CameraTokens.Palette.scrim.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
-                    tonalElevation = 0.dp
-                ) {
-                    Column(
-                        modifier = Modifier.widthIn(min = 190.dp, max = 248.dp).padding(CameraTokens.Space.sm),
-                        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
-                    ) {
-                        Text(
-                            "SELFIE SEGMENTATION",
-                            color = CameraTokens.Palette.primary,
-                            fontSize = CameraTokens.Type.micro,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = CameraTokens.Type.telemetryTracking
-                        )
-                        Text(
-                            mlKitStatus,
-                            color = if (mlKitStreaming) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
-                            fontSize = CameraTokens.Type.micro,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Button(
-                            onClick = {
-                                mlKitStreaming = !mlKitStreaming
-                                mlKitStatus = if (mlKitStreaming) "PAUSED" else "STARTING STREAM…"
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
-                            contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
-                        ) {
-                            Text(if (mlKitStreaming) "STOP STREAM" else "START LIVE MASK", fontSize = CameraTokens.Type.micro)
-                        }
-                        Text("CAPTURE REGION", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
-                        Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs), modifier = Modifier.fillMaxWidth()) {
-                            listOf(SegmentationTarget.NONE, SegmentationTarget.PERSON, SegmentationTarget.BACKGROUND).forEach { target ->
-                                val selected = segmentationTarget == target
-                                TextButton(
-                                    onClick = { onSegmentationTargetChange(target) },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = CameraTokens.Space.xxs, vertical = CameraTokens.Space.xxs)
-                                ) {
-                                    Text(
-                                        when (target) { SegmentationTarget.NONE -> "OFF"; SegmentationTarget.PERSON -> "PERSON"; SegmentationTarget.BACKGROUND -> "BG" },
-                                        color = if (selected) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
-                                        fontSize = CameraTokens.Type.micro,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            if (segmentationTarget == SegmentationTarget.NONE) "CAPTURE: FULL IMAGE" else "CAPTURE: ${segmentationTarget.name} ONLY",
-                            color = CameraTokens.Palette.primary,
-                            fontSize = CameraTokens.Type.micro,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                if (mlKitOverlayBitmap == null) "WAITING FOR MASK" else "${previewView?.width ?: 0}×${previewView?.height ?: 0} · ${mlKitLatencyMs}ms",
-                                color = CameraTokens.Palette.secondary,
-                                fontSize = CameraTokens.Type.micro,
-                                fontFamily = FontFamily.Monospace,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = {
-                                mlKitOverlayBitmap = null
-                                mlKitStatus = if (mlKitStreaming) "STREAMING…" else "PAUSED"
-                            }) { Text("CLEAR", fontSize = CameraTokens.Type.micro) }
-                        }
-                        Text(
-                            "PERSON / BACKGROUND MASK · NOT FACE ID",
-                            color = CameraTokens.Palette.secondary,
-                            fontSize = 9.sp,
-                            letterSpacing = CameraTokens.Type.telemetryTracking
-                        )
-                    }
-                }
-            }
-        }
 
         if (video.isRecording) {
             val seconds = video.durationNanos / 1_000_000_000L
@@ -560,15 +453,18 @@ fun CameraScreen(
         if (cameraState.maxZoom > cameraState.minZoom) {
             Text(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
-                color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraTokens.Space.sm)
-                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.preview))
-                    .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
+                color = CameraTokens.Palette.primary,
+                fontSize = CameraTokens.Type.telemetry,
+                fontFamily = FontFamily.Monospace,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = CameraTokens.Space.xs)
+                    .background(CameraTokens.Palette.scrim, CircleShape)
                     .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         camera?.cameraControl?.setZoomRatio(1f.coerceIn(cameraState.minZoom, cameraState.maxZoom))
                     }
-                    .padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
+                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs)
             )
         }
     }
