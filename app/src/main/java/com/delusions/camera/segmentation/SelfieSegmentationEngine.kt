@@ -153,10 +153,7 @@ class SelfieSegmentationEngine(
         val imageToPreview = Matrix()
         CoordinateTransform(source, target).transform(imageToPreview)
         // The coordinate transform now receives raw ImageProxy coordinates, exactly as configured.
-        val maskToPreview = Matrix().apply {
-            setConcat(imageToPreview, Matrix().apply { setScale(1f, 1f) })
-        }
-        Canvas(output).drawBitmap(rawMask, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
+        Canvas(output).drawBitmap(rawMask, imageToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
         rawMask.recycle()
         maskBitmap.recycle()
         return output
