@@ -239,7 +239,7 @@ fun CameraScreen(
     val imageAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
     LaunchedEffect(mlKitPanelOpen, mlKitStreaming) {
-        val active = mlKitPanelOpen && mlKitStreaming
+        val active = (mlKitPanelOpen && mlKitStreaming) || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
         if (!active) {
@@ -328,6 +328,7 @@ fun CameraScreen(
             Image(
                 bitmap = maskBitmap.asImageBitmap(),
                 contentDescription = "ML Kit segmentation overlay",
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color(225, 28, 48)),
                 // The bitmap is already rendered in PreviewView coordinates.
                 // Fill the same bounds exactly so the mask stays registered to the subject.
                 contentScale = ContentScale.FillBounds,
@@ -544,9 +545,9 @@ fun CameraScreen(
 
     // Preview-only effect (Look and/or False Color). If it cannot be applied, both are switched off
     // so the saved photo can never get a Look the preview is not showing.
-    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments) {
+    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap) {
         val view = previewView ?: return@LaunchedEffect
-        val ok = PreviewEffects.apply(view, lookState.look, monitorState.falseColor, adjustments)
+        val ok = PreviewEffects.apply(view, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap)
         if (!ok) {
             DebugLog.error("PREVIEW", PreviewEffects.lastError ?: "Preview effect application failed")
             lookState.look = Look.NONE
