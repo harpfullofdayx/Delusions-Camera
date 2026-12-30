@@ -111,43 +111,45 @@ class SelfieSegmentationEngine(
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888)
-        // ML Kit's segmentation mask uses the image coordinate space AFTER rotationDegrees
-        // is applied. ImageProxyTransformFactory with rotation enabled expects ORIGINAL
-        // ImageProxy buffer coordinates, so rotate the mask back before mapping it to PreviewView.
+        // InputImage.fromMediaImage(mediaImage, rotationDegrees) tells ML Kit to process
+        // the frame in display orientation. Its mask therefore belongs to the ROTATED image
+        // coordinate space, even when enableRawSizeMask() returns a small 256x256 mask.
+        // Never infer orientation by comparing mask dimensions with ImageProxy dimensions:
+        // raw-size mask dimensions describe the model output, not the camera frame.
         val rawWidth = imageProxy.width
         val rawHeight = imageProxy.height
-        val rotation = imageProxy.imageInfo.rotationDegrees
-        val rotatedMaskSpace = rotation % 180 != 0 &&
-            maskWidth == rawHeight && maskHeight == rawWidth
-        val sourceWidth = if (rotatedMaskSpace) rawHeight else rawWidth
-        val sourceHeight = if (rotatedMaskSpace) rawWidth else rawHeight
+        val rotation = ((imageProxy.imageInfo.rotationDegrees % 360) + 360) % 360
+        val isQuarterTurn = rotation == 90 || rotation == 270
+        val rotatedWidth = if (isQuarterTurn) rawHeight else rawWidth
+        val rotatedHeight = if (isQuarterTurn) rawWidth else rawHeight
 
-        val maskToRaw = Matrix()
-        if (rotatedMaskSpace) {
-            // First scale the lower-resolution raw-size mask into ML Kit's rotated frame.
-            val maskToRotated = Matrix().apply {
-                setScale(
-                    sourceWidth.toFloat() / maskWidth,
-                    sourceHeight.toFloat() / maskHeight
-                )
-            }
-            // Then undo ML Kit's rotation so the resulting bitmap is in ImageProxy buffer space.
-            val rotatedToRaw = Matrix().apply {
-                setRotate(-rotation.toFloat())
-                val rotatedBounds = RectF(0f, 0f, sourceWidth.toFloat(), sourceHeight.toFloat())
-                mapRect(rotatedBounds)
-                postTranslate(-rotatedBounds.left, -rotatedBounds.top)
-            }
-            maskToRaw.setConcat(rotatedToRaw, maskToRotated)
-        } else {
-            maskToRaw.setScale(
-                rawWidth.toFloat() / maskWidth,
-                rawHeight.toFloat() / maskHeight
+        // Expand the low-resolution ML Kit mask into the full rotated input-image space.
+        val maskToRotatedImage = Matrix().apply {
+            setScale(
+                rotatedWidth.toFloat() / maskWidth,
+                rotatedHeight.toFloat() / maskHeight
             )
         }
 
+        // CameraX's ImageProxyTransformFactory below is configured for ORIGINAL buffer
+        // coordinates (setUsingRotationDegrees(true)). Convert the mask from ML Kit's
+        // rotated coordinates back to the original ImageProxy buffer before using it.
+        val rotatedToRawImage = Matrix().apply {
+            setRotate(-rotation.toFloat())
+            val rotatedBounds = RectF(
+                0f, 0f,
+                rotatedWidth.toFloat(),
+                rotatedHeight.toFloat()
+            )
+            mapRect(rotatedBounds)
+            postTranslate(-rotatedBounds.left, -rotatedBounds.top)
+        }
+        val maskToRawImage = Matrix().apply {
+            setConcat(rotatedToRawImage, maskToRotatedImage)
+        }
+
         val rawMask = Bitmap.createBitmap(rawWidth, rawHeight, Bitmap.Config.ARGB_8888)
-        Canvas(rawMask).drawBitmap(maskBitmap, maskToRaw, Paint(Paint.FILTER_BITMAP_FLAG))
+        Canvas(rawMask).drawBitmap(maskBitmap, maskToRawImage, Paint(Paint.FILTER_BITMAP_FLAG))
 
         val source = transformFactory.getOutputTransform(imageProxy)
         val imageToPreview = Matrix()
