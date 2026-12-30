@@ -584,6 +584,23 @@ fun CameraScreen(
         val targetCameraId = selectedCameraId
         val targetPhysicalCameraId = selectedPhysicalCameraId
 
+        // ImageProxy -> PreviewView CoordinateTransform is only valid when all use cases
+        // share the PreviewView's ViewPort. PreviewView.viewPort is null until layout
+        // has produced a real output geometry, so never bind ImageAnalysis without it.
+        var sharedViewPort = view.viewPort
+        repeat(300) {
+            if (view.width <= 0 || view.height <= 0 || sharedViewPort == null) {
+                delay(16)
+                sharedViewPort = view.viewPort
+            }
+        }
+        if (requestId != bindGeneration) return@LaunchedEffect
+        if (view.width <= 0 || view.height <= 0 || sharedViewPort == null) {
+            cameraState.status = "PREVIEW GEOMETRY UNAVAILABLE · CAMERA NOT BOUND"
+            DebugLog.error("SEGMENTATION", "Refusing CameraX bind: PreviewView has no stable ViewPort; coordinate mapping would be undefined")
+            return@LaunchedEffect
+        }
+
         // Invalidate the previous capture immediately and release only our previous use cases.
         onCaptureReady(null)
         camera = null
@@ -647,9 +664,8 @@ fun CameraScreen(
             try {
                 val selector = if (targetCameraId != null) CameraCapabilities.cameraSelectorForId(targetCameraId)
                     else CameraSelector.DEFAULT_BACK_CAMERA
-                val sharedViewPort = view.viewPort
                 val requestedUseCases = UseCaseGroup.Builder().apply {
-                    if (sharedViewPort != null) setViewPort(sharedViewPort)
+                    setViewPort(sharedViewPort)
                     addUseCase(preview)
                     addUseCase(imageCapture)
                     addUseCase(imageAnalysis)
@@ -676,9 +692,9 @@ fun CameraScreen(
                         )
                     }
                     val fallbackCapture = fallbackCaptureBuilder.build()
-                    val fallbackViewPort = view.viewPort
+                    val fallbackViewPort = sharedViewPort
                     val fallbackUseCases = UseCaseGroup.Builder().apply {
-                        if (fallbackViewPort != null) setViewPort(fallbackViewPort)
+                        setViewPort(fallbackViewPort)
                         addUseCase(fallbackPreview)
                         addUseCase(fallbackCapture)
                         addUseCase(imageAnalysis)
@@ -692,7 +708,7 @@ fun CameraScreen(
                             .setJpegQuality(jpegQuality)
                             .build()
                         val autoUseCases = UseCaseGroup.Builder().apply {
-                            if (fallbackViewPort != null) setViewPort(fallbackViewPort)
+                            setViewPort(fallbackViewPort)
                             addUseCase(fallbackPreview)
                             addUseCase(autoCapture)
                             addUseCase(imageAnalysis)
