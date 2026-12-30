@@ -1414,7 +1414,7 @@ private fun ImageControlScreen(
                 Text("ML KIT · LIVE SEGMENTATION", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold)
                 Text(if (mlKitStreaming) "STREAMING ENABLED" else "STREAMING PAUSED", color = Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
             }
-            OpticalToggle(checked = mlKitStreaming, onCheckedChange = onMlKitStreamingChange)
+            Switch(checked = mlKitStreaming, onCheckedChange = onMlKitStreamingChange)
         }
         Text("CAPTURE REGION", color = Muted, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
