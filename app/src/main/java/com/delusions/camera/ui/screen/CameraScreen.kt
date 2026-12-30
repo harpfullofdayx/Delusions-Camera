@@ -136,6 +136,7 @@ import com.delusions.camera.state.FlashSetting
 import com.delusions.camera.state.LookState
 import com.delusions.camera.state.MonitorState
 import com.delusions.camera.segmentation.SelfieSegmentationEngine
+import com.delusions.camera.segmentation.SegmentationTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -197,6 +198,8 @@ fun CameraScreen(
     lookState: LookState,
     monitorState: MonitorState,
     adjustments: ImageAdjustments,
+    segmentationTarget: SegmentationTarget,
+    onSegmentationTargetChange: (SegmentationTarget) -> Unit,
     captureFeedback: Boolean,
     onCaptureReady: (ImageCapture?) -> Unit,
     onPreviewSizeChanged: (Int, Int) -> Unit,
@@ -414,6 +417,30 @@ fun CameraScreen(
                         ) {
                             Text(if (mlKitStreaming) "STOP STREAM" else "START LIVE MASK", fontSize = CameraTokens.Type.micro)
                         }
+                        Text("CAPTURE REGION", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
+                        Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs), modifier = Modifier.fillMaxWidth()) {
+                            listOf(SegmentationTarget.NONE, SegmentationTarget.PERSON, SegmentationTarget.BACKGROUND).forEach { target ->
+                                val selected = segmentationTarget == target
+                                TextButton(
+                                    onClick = { onSegmentationTargetChange(target) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = CameraTokens.Space.xxs, vertical = CameraTokens.Space.xxs)
+                                ) {
+                                    Text(
+                                        when (target) { SegmentationTarget.NONE -> "OFF"; SegmentationTarget.PERSON -> "PERSON"; SegmentationTarget.BACKGROUND -> "BG" },
+                                        color = if (selected) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
+                                        fontSize = CameraTokens.Type.micro,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            if (segmentationTarget == SegmentationTarget.NONE) "CAPTURE: FULL IMAGE" else "CAPTURE: ${segmentationTarget.name} ONLY",
+                            color = CameraTokens.Palette.primary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontFamily = FontFamily.Monospace
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (mlKitOverlayBitmap == null) "WAITING FOR MASK" else "${previewView?.width ?: 0}×${previewView?.height ?: 0} · ${mlKitLatencyMs}ms",

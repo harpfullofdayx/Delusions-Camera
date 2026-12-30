@@ -10,6 +10,9 @@ import java.io.FileOutputStream
 import java.util.Locale
 import com.delusions.camera.diagnostics.DebugLog
 import com.delusions.camera.preview.PreviewShaders
+import com.delusions.camera.segmentation.SegmentationTarget
+import com.delusions.camera.segmentation.SegmentationPhotoProcessor
+import com.delusions.camera.segmentation.SegmentationMaskData
 
 /**
  * Applies a Look to a JPEG file. Orientation is normalized into the pixels before
@@ -41,7 +44,7 @@ object LookPhotoProcessor {
         "DocumentName", "ImageUniqueID", "BodySerialNumber", "CameraOwnerName"
     )
 
-    fun apply(source: File, target: File, look: Look, preserveExif: Boolean = true, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, forceEncode: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, referenceWidth: Int = 0, referenceHeight: Int = 0, onProgress: ((String, Float) -> Unit)? = null): Boolean {
+    fun apply(source: File, target: File, look: Look, preserveExif: Boolean = true, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, forceEncode: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, referenceWidth: Int = 0, referenceHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, onProgress: ((String, Float) -> Unit)? = null): Boolean {
         val totalStarted = System.nanoTime()
         val deepProfiling = DebugLog.isProfilingEnabled(com.delusions.camera.diagnostics.ProfilingCategory.PIPELINE)
         val memoryProfiling = DebugLog.isProfilingEnabled(com.delusions.camera.diagnostics.ProfilingCategory.MEMORY)
@@ -50,8 +53,9 @@ object LookPhotoProcessor {
         val deepRuntimeStart = if (memoryProfiling) DebugLog.runtimeSnapshot() else null
         val deepCpuStart = if (threadProfiling) DebugLog.threadCpuTimeNanos() else 0L
         DebugLog.info("PROCESSING", "Started image pipeline · LOOK=${look.name} · FORMAT=${outputFormat.name}")
-        if (look == Look.NONE && adjustments.isDefault && !forceEncode) return false
+        if (look == Look.NONE && adjustments.isDefault && !forceEncode && segmentationTarget == SegmentationTarget.NONE) return false
         var decoded: Bitmap? = null
+        var segmentationOriginal: Bitmap? = null
         try {
             val boundsStarted = System.nanoTime()
             val boundsCpuStarted = if (threadProfiling) DebugLog.threadCpuTimeNanos() else 0L
@@ -105,6 +109,15 @@ object LookPhotoProcessor {
                     }
                 }
             } else sourceBitmap
+            val segmentationMask: SegmentationMaskData? = if (segmentationTarget != SegmentationTarget.NONE) {
+                onProgress?.invoke("SEGMENTING", 0f)
+                DebugLog.info("ML_KIT", "Still-image segmentation started · Target=${segmentationTarget.name} · Resolution=${bmp.width}x${bmp.height}")
+                SegmentationPhotoProcessor.createMask(bmp).also {
+                    segmentationOriginal = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                    onProgress?.invoke("SEGMENTING", 1f)
+                    DebugLog.info("ML_KIT", "Still-image mask ready · ${it.width}x${it.height}")
+                }
+            } else null
             if (effectProfiling) DebugLog.perf("EFFECT_INTERNALS", "Stage=ORIENTATION · Wall=${(System.nanoTime() - orientationStarted) / 1_000_000}ms · Rotated=${!matrix.isIdentity}")
             if (threadProfiling) DebugLog.perf("THREADS", "Stage=ORIENTATION · ThreadCPU=${(DebugLog.threadCpuTimeNanos() - orientationCpuStarted).coerceAtLeast(0L) / 1_000_000}ms")
 
@@ -163,6 +176,13 @@ object LookPhotoProcessor {
             if (effectProfiling) DebugLog.perf("EFFECT_INTERNALS", "Stage=LOOK · LOOK=${look.name} · Route=${if (gpuSucceeded) "GPU_AGSL" else if (!gpuEligible && look == Look.RED && adjustments.isDefault) "PARALLEL_RED" else "CPU_COMPATIBILITY"}")
             if (threadProfiling) DebugLog.perf("THREADS", "Stage=LOOK · ThreadCPU=${(DebugLog.threadCpuTimeNanos() - lookCpuStarted).coerceAtLeast(0L) / 1_000_000}ms")
 
+            if (segmentationMask != null && segmentationOriginal != null) {
+                SegmentationPhotoProcessor.composite(segmentationOriginal!!, bmp, segmentationMask, segmentationTarget)
+                segmentationOriginal?.recycle()
+                segmentationOriginal = null
+                DebugLog.info("ML_KIT", "Region composite completed · Target=${segmentationTarget.name}")
+            }
+
             val encodingStarted = System.nanoTime()
             val encodingCpuStarted = if (threadProfiling) DebugLog.threadCpuTimeNanos() else 0L
             val encodingRuntimeStart = if (memoryProfiling) DebugLog.runtimeSnapshot() else null
@@ -198,7 +218,8 @@ object LookPhotoProcessor {
             DebugLog.error("PROCESSING", "Out of memory while processing image")
             return false
         } finally {
-            decoded?.recycle()
+            segmentationOriginal?.takeIf { !it.isRecycled }?.recycle()
+            decoded?.takeIf { !it.isRecycled }?.recycle()
         }
     }
 

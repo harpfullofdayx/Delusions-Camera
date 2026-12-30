@@ -115,6 +115,7 @@ import java.util.UUID
 import com.delusions.camera.look.LookPhotoSaver
 import com.delusions.camera.look.JpegPrivacy
 import com.delusions.camera.look.MetadataOptions
+import com.delusions.camera.segmentation.SegmentationTarget
 import com.delusions.camera.diagnostics.DebugLog
 import com.delusions.camera.diagnostics.DebugLevel
 import com.delusions.camera.diagnostics.DebugEntry
@@ -220,6 +221,7 @@ private fun DelusionsApp() {
     }
     val monitorState = remember { MonitorState() }
     var adjustments by remember { mutableStateOf(ImageAdjustments.DEFAULT) }
+    var segmentationTarget by remember { mutableStateOf(SegmentationTarget.NONE) }
     var showColorMixer by remember { mutableStateOf(false) }
     val profileStore = remember { ProfileStore(context) }
     var profiles by remember { mutableStateOf(profileStore.load()) }
@@ -492,6 +494,8 @@ private fun DelusionsApp() {
                     lookState = lookState,
                     monitorState = monitorState,
                     adjustments = adjustments,
+                    segmentationTarget = segmentationTarget,
+                    onSegmentationTargetChange = { segmentationTarget = it },
                     captureFeedback = captureFeedback,
                     onCaptureReady = { capture = it },
                     onPreviewSizeChanged = { width, height -> previewReferenceWidth = width; previewReferenceHeight = height },
@@ -584,6 +588,7 @@ private fun DelusionsApp() {
                                                     noExif = noExif,
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
+                                                    segmentationTarget = segmentationTarget,
                                                     outputFormat = Bitmap.CompressFormat.PNG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -599,6 +604,7 @@ private fun DelusionsApp() {
                                                     noExif = noExif,
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
+                                                    segmentationTarget = segmentationTarget,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     outputHeif = true,
                                                     metadataOptions = metadataOptions,
@@ -607,7 +613,7 @@ private fun DelusionsApp() {
                                                     onStatus = reportCaptureStatus,
                                                     onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
                                                 )
-                                            } else if (look == Look.NONE && adjustments.isDefault && !noExif && metadataOptions.isFull) {
+                                            } else if (look == Look.NONE && adjustments.isDefault && segmentationTarget == SegmentationTarget.NONE && !noExif && metadataOptions.isFull) {
                                                 takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
                                             } else {
                                                 LookPhotoSaver.capture(
@@ -617,6 +623,7 @@ private fun DelusionsApp() {
                                                     noExif = noExif,
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
+                                                    segmentationTarget = segmentationTarget,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
