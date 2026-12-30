@@ -193,7 +193,7 @@ class SelfieSegmentationEngine(
         val previewToAnalysis = Matrix().apply {
             setConcat(rotatedToAnalysis, previewToRotated)
         }
-        val sensorToAnalysis = imageProxy.getSensorToBufferTransform()
+        val sensorToAnalysis = imageProxy.imageInfo.sensorToBufferTransformMatrix
 
         maskBitmap.recycle()
         return PreviewMaskFrame(output, previewToAnalysis, sensorToAnalysis)
