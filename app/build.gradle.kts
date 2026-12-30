@@ -14,6 +14,11 @@ android {
         targetSdk = 35
         versionCode = 76
         versionName = "0.25.4"
+
+        // This experimental distribution targets modern 64-bit Android devices only.
+        ndk {
+            abiFilters += setOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
