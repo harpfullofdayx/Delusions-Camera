@@ -114,6 +114,7 @@ object LookPhotoProcessor {
                 DebugLog.info("ML_KIT", "Still-image segmentation started · Target=${segmentationTarget.name} · Resolution=${bmp.width}x${bmp.height}")
                 SegmentationPhotoProcessor.createMask(bmp).also {
                     segmentationOriginal = bmp.copy(Bitmap.Config.ARGB_8888, false)
+                        ?: throw IllegalStateException("Could not preserve original image for region compositing")
                     onProgress?.invoke("SEGMENTING", 1f)
                     DebugLog.info("ML_KIT", "Still-image mask ready · ${it.width}x${it.height}")
                 }
