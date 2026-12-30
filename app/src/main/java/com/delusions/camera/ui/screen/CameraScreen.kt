@@ -222,10 +222,10 @@ fun CameraScreen(
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var appliedSegmentationBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
             onMask = { bitmap, elapsed ->
-                mlKitOverlayBitmap?.takeIf { it !== bitmap }?.recycle()
                 mlKitOverlayBitmap = bitmap
                 mlKitLatencyMs = elapsed
                 mlKitStatus = "STREAMING · ${elapsed} MS"
@@ -252,7 +252,8 @@ fun CameraScreen(
         onDispose {
             mlKitEngine.close()
             imageAnalysisExecutor.shutdown()
-            mlKitOverlayBitmap?.recycle()
+            mlKitOverlayBitmap?.takeIf { it !== appliedSegmentationBitmap }?.recycle()
+            appliedSegmentationBitmap?.recycle()
         }
     }
 
@@ -548,6 +549,8 @@ fun CameraScreen(
     LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap) {
         val view = previewView ?: return@LaunchedEffect
         val ok = PreviewEffects.apply(view, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap)
+        appliedSegmentationBitmap?.takeIf { it !== mlKitOverlayBitmap }?.recycle()
+        appliedSegmentationBitmap = mlKitOverlayBitmap
         if (!ok) {
             DebugLog.error("PREVIEW", PreviewEffects.lastError ?: "Preview effect application failed")
             lookState.look = Look.NONE
