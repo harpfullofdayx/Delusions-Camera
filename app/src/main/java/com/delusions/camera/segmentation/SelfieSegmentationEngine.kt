@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
@@ -110,33 +111,53 @@ class SelfieSegmentationEngine(
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888)
-        // ML Kit receives the camera frame with ImageInfo.rotationDegrees applied.
-        // With raw-size masks, the returned mask dimensions can therefore be in the
-        // rotated image space (width/height swapped for 90° and 270° frames).
-        // Scale the mask into that same source space before CameraX maps it to PreviewView.
-        val rotatedMaskSpace =
-            imageProxy.imageInfo.rotationDegrees % 180 != 0 &&
-                maskWidth == imageProxy.height &&
-                maskHeight == imageProxy.width
-        val sourceWidth = if (rotatedMaskSpace) imageProxy.height else imageProxy.width
-        val sourceHeight = if (rotatedMaskSpace) imageProxy.width else imageProxy.height
-        // First map mask pixels into ML Kit's rotated ImageProxy coordinate space.
-        // CoordinateTransform.transform(outMatrix) REPLACES the matrix; it does not
-        // concatenate with an existing scale matrix. Keep the two transforms separate.
-        val maskToImage = Matrix().apply {
-            setScale(
-                sourceWidth.toFloat() / maskWidth,
-                sourceHeight.toFloat() / maskHeight
+        // ML Kit's segmentation mask uses the image coordinate space AFTER rotationDegrees
+        // is applied. ImageProxyTransformFactory with rotation enabled expects ORIGINAL
+        // ImageProxy buffer coordinates, so rotate the mask back before mapping it to PreviewView.
+        val rawWidth = imageProxy.width
+        val rawHeight = imageProxy.height
+        val rotation = imageProxy.imageInfo.rotationDegrees
+        val rotatedMaskSpace = rotation % 180 != 0 &&
+            maskWidth == rawHeight && maskHeight == rawWidth
+        val sourceWidth = if (rotatedMaskSpace) rawHeight else rawWidth
+        val sourceHeight = if (rotatedMaskSpace) rawWidth else rawHeight
+
+        val maskToRaw = Matrix()
+        if (rotatedMaskSpace) {
+            // First scale the lower-resolution raw-size mask into ML Kit's rotated frame.
+            val maskToRotated = Matrix().apply {
+                setScale(
+                    sourceWidth.toFloat() / maskWidth,
+                    sourceHeight.toFloat() / maskHeight
+                )
+            }
+            // Then undo ML Kit's rotation so the resulting bitmap is in ImageProxy buffer space.
+            val rotatedToRaw = Matrix().apply {
+                setRotate(-rotation.toFloat())
+                val rotatedBounds = RectF(0f, 0f, sourceWidth.toFloat(), sourceHeight.toFloat())
+                mapRect(rotatedBounds)
+                postTranslate(-rotatedBounds.left, -rotatedBounds.top)
+            }
+            maskToRaw.setConcat(rotatedToRaw, maskToRotated)
+        } else {
+            maskToRaw.setScale(
+                rawWidth.toFloat() / maskWidth,
+                rawHeight.toFloat() / maskHeight
             )
         }
+
+        val rawMask = Bitmap.createBitmap(rawWidth, rawHeight, Bitmap.Config.ARGB_8888)
+        Canvas(rawMask).drawBitmap(maskBitmap, maskToRaw, Paint(Paint.FILTER_BITMAP_FLAG))
+
         val source = transformFactory.getOutputTransform(imageProxy)
         val imageToPreview = Matrix()
         CoordinateTransform(source, target).transform(imageToPreview)
-        // Android Matrix.setConcat(a, b) produces a * b: mask -> image -> PreviewView.
+        // The coordinate transform now receives raw ImageProxy coordinates, exactly as configured.
         val maskToPreview = Matrix().apply {
-            setConcat(imageToPreview, maskToImage)
+            setConcat(imageToPreview, Matrix().apply { setScale(1f, 1f) })
         }
-        Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
+        Canvas(output).drawBitmap(rawMask, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
+        rawMask.recycle()
         maskBitmap.recycle()
         return output
     }
