@@ -50,12 +50,13 @@ class VideoEffectProcessor : SurfaceProcessor {
         val sharpness: Float,
         val target: SegmentationTarget,
         val referenceWidth: Int,
-        val referenceHeight: Int,
-        val mirrorMask: Boolean
+        val referenceHeight: Int
     )
 
     private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0, false)
     private var mask: Bitmap? = null
+    private var maskPreviewToAnalysis: Matrix? = null
+    private var maskSensorToAnalysis: Matrix? = null
     private var dirty = true
     private var renderEffect: RenderEffect? = null
 
@@ -64,22 +65,28 @@ class VideoEffectProcessor : SurfaceProcessor {
         adjustments: ImageAdjustments,
         target: SegmentationTarget,
         referenceWidth: Int,
-        referenceHeight: Int,
-        mirrorMask: Boolean
+        referenceHeight: Int
     ) {
         val active = look != Look.NONE || !adjustments.isDefault || target != SegmentationTarget.NONE
         val source = if (active) {
             PreviewShaders.build(look, false, adjustments, target != SegmentationTarget.NONE)
         } else null
         handler.post {
-            settings = Settings(source, adjustments.sharpness, target, referenceWidth, referenceHeight, mirrorMask)
+            settings = Settings(source, adjustments.sharpness, target, referenceWidth, referenceHeight)
             dirty = true
         }
     }
 
-    /** Preview-space mask. The bitmap must never be recycled by the publisher. */
-    fun setMask(value: Bitmap?) {
-        handler.post { mask = value; dirty = true }
+    /** Preview-space mask plus the exact CameraX transforms for this analysis frame. */
+    fun setMask(value: Bitmap?, previewToAnalysis: Matrix?, sensorToAnalysis: Matrix?) {
+        val previewTransform = previewToAnalysis?.let(::Matrix)
+        val sensorTransform = sensorToAnalysis?.let(::Matrix)
+        handler.post {
+            mask = value
+            maskPreviewToAnalysis = previewTransform
+            maskSensorToAnalysis = sensorTransform
+            dirty = true
+        }
     }
 
     // ---- EGL ----
@@ -284,8 +291,11 @@ class VideoEffectProcessor : SurfaceProcessor {
         val current = settings
         val source = current.source ?: return
         val currentMask = mask
-        // A region was requested but there is no mask yet: record the clean frame, not a full-frame effect.
-        if (current.target != SegmentationTarget.NONE && currentMask == null) return
+        val previewToAnalysis = maskPreviewToAnalysis
+        val sensorToAnalysis = maskSensorToAnalysis
+        // A region was requested but no registered mask is ready: keep the clean frame.
+        if (current.target != SegmentationTarget.NONE &&
+            (currentMask == null || previewToAnalysis == null || sensorToAnalysis == null)) return
 
         val scale = if (current.referenceWidth > 0 && current.referenceHeight > 0) {
             (minOf(out.width, out.height).toFloat() / minOf(current.referenceWidth, current.referenceHeight))
@@ -298,36 +308,30 @@ class VideoEffectProcessor : SurfaceProcessor {
         shader.setFloatUniform("resolution", virtualWidth, virtualHeight)
         shader.setFloatUniform("spatialScale", scale)
         if (source.contains("uniform float intensity;")) shader.setFloatUniform("intensity", 1f)
-        if (current.target != SegmentationTarget.NONE && currentMask != null) {
-            // The shader samples the mask in virtual (preview) coordinates.
-            val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            // ML Kit publishes this bitmap in PreviewView coordinates (the same
-            // display-oriented space used by the still-photo compositor). Map it to
-            // the video frame with CENTER_CROP, not independent X/Y scaling: preview
-            // and encoder surfaces can have different aspect ratios.
-            val sourceWidth = currentMask.width.toFloat()
-            val sourceHeight = currentMask.height.toFloat()
-            val cropScale = maxOf(virtualWidth / sourceWidth, virtualHeight / sourceHeight)
-            val scaledWidth = sourceWidth * cropScale
-            val scaledHeight = sourceHeight * cropScale
-            val cropX = (virtualWidth - scaledWidth) * 0.5f
-            val cropY = (virtualHeight - scaledHeight) * 0.5f
-            // Shader local matrices map output coordinates BACK into bitmap coordinates.
-            // cropScale/cropX/cropY describe bitmap -> output placement, so use its inverse
-            // here. Passing the forward transform made the mask drift and stretch as the
-            // output aspect ratio differed from PreviewView.
-            val inverseScale = 1f / cropScale
-            val translateX = if (current.mirrorMask) {
-                sourceWidth + cropX * inverseScale
-            } else {
-                -cropX * inverseScale
+        if (current.target != SegmentationTarget.NONE && currentMask != null &&
+            previewToAnalysis != null && sensorToAnalysis != null) {
+            // Map the PreviewView-space mask through the shared camera sensor into the
+            // actual VIDEO_CAPTURE output buffer. This uses CameraX's per-use-case matrices,
+            // so rotation, ViewPort crop, and front-camera mirroring stay in lockstep.
+            val sensorToEffect = out.owner.getSensorToBufferTransform()
+            val analysisToEffect = Matrix()
+            if (!sensorToAnalysis.invert(analysisToEffect)) return
+            analysisToEffect.postConcat(sensorToEffect)
+
+            // RuntimeShader samples maskImage in virtual preview coordinates, while
+            // SurfaceOutput's matrix targets physical output pixels.
+            val physicalToVirtual = Matrix().apply { setScale(1f / scale, 1f / scale) }
+            val analysisToVirtual = Matrix().apply {
+                setConcat(physicalToVirtual, analysisToEffect)
             }
-            val maskValues = floatArrayOf(
-                if (current.mirrorMask) -inverseScale else inverseScale, 0f, translateX,
-                0f, inverseScale, -cropY * inverseScale,
-                0f, 0f, 1f
-            )
-            maskShader.setLocalMatrix(Matrix().apply { setValues(maskValues) })
+            val previewToVirtual = Matrix().apply {
+                setConcat(analysisToVirtual, previewToAnalysis)
+            }
+            val virtualToPreview = Matrix()
+            if (!previewToVirtual.invert(virtualToPreview)) return
+
+            val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            maskShader.setLocalMatrix(virtualToPreview)
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }
