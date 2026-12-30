@@ -110,10 +110,20 @@ class SelfieSegmentationEngine(
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
         val output = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888)
+        // ML Kit receives the camera frame with ImageInfo.rotationDegrees applied.
+        // With raw-size masks, the returned mask dimensions can therefore be in the
+        // rotated image space (width/height swapped for 90° and 270° frames).
+        // Scale the mask into that same source space before CameraX maps it to PreviewView.
+        val rotatedMaskSpace =
+            imageProxy.imageInfo.rotationDegrees % 180 != 0 &&
+                maskWidth == imageProxy.height &&
+                maskHeight == imageProxy.width
+        val sourceWidth = if (rotatedMaskSpace) imageProxy.height else imageProxy.width
+        val sourceHeight = if (rotatedMaskSpace) imageProxy.width else imageProxy.height
         val matrix = Matrix().apply {
             setScale(
-                imageProxy.width.toFloat() / maskWidth,
-                imageProxy.height.toFloat() / maskHeight
+                sourceWidth.toFloat() / maskWidth,
+                sourceHeight.toFloat() / maskHeight
             )
         }
         val source = transformFactory.getOutputTransform(imageProxy)
