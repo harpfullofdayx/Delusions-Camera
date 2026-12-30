@@ -218,9 +218,7 @@ fun CameraScreen(
     onPreviewSizeChanged: (Int, Int) -> Unit,
     onResolutionApplied: (String) -> Unit,
     videoMode: Boolean,
-    onVideoModeChange: (Boolean) -> Unit,
     video: VideoRecorderController,
-    modeLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -508,28 +506,25 @@ fun CameraScreen(
             }
         }
 
-        Text(
-            if (videoMode) "VIDEO ▸ PHOTO" else "PHOTO ▸ VIDEO",
-            color = CameraTokens.Palette.primary,
-            fontSize = CameraTokens.Type.telemetry,
-            fontFamily = FontFamily.Monospace,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(CameraTokens.Space.sm)
-                .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
-                .clickable(enabled = !modeLocked, role = Role.Button) { onVideoModeChange(!videoMode) }
-                .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
-        )
         if (video.isRecording) {
             val seconds = video.durationNanos / 1_000_000_000L
-            Text(
-                String.format(Locale.US, "● REC %02d:%02d", seconds / 60, seconds % 60),
-                color = Color(225, 28, 48),
-                fontSize = CameraTokens.Type.telemetry,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.align(Alignment.TopCenter).padding(CameraTokens.Space.sm)
-                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
-                    .padding(CameraTokens.Space.xs)
-            )
+            Row(
+                modifier = Modifier.align(Alignment.TopCenter).padding(CameraTokens.Space.md)
+                    .background(CameraTokens.Palette.scrim.copy(alpha = 0.94f), RoundedCornerShape(50))
+                    .border(1.dp, Color(225, 28, 48).copy(alpha = 0.48f), RoundedCornerShape(50))
+                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+            ) {
+                Box(Modifier.size(7.dp).background(Color(225, 28, 48), CircleShape))
+                Text(
+                    String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60),
+                    color = CameraTokens.Palette.primary,
+                    fontSize = CameraTokens.Type.telemetry,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
         }
 
         // The viewfinder remains live while image processing runs in the background.
