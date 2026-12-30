@@ -40,13 +40,12 @@ class SelfieSegmentationEngine(
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
     private val transformFactory = ImageProxyTransformFactory().apply {
-        // ML Kit receives rotationDegrees in InputImage.fromMediaImage(), so its mask
-        // is expressed in the rotated input-image coordinate space.
-        // CameraX must include the same rotation in this OutputTransform so CoordinateTransform
-        // maps those rotated mask coordinates into PreviewView coordinates consistently.
+        // ML Kit's mask coordinates are already in the rotated InputImage space.
+        // Do not rotate them again in CameraX's OutputTransform. The explicit
+        // rotatedToAnalysis matrix below is the single conversion back to the raw buffer.
         // Keep the full buffer because ML Kit processes the media.Image, not cropRect.
         setUsingCropRect(false)
-        setUsingRotationDegrees(true)
+        setUsingRotationDegrees(false)
     }
     private val segmenter = Segmentation.getClient(
         SelfieSegmenterOptions.Builder()
