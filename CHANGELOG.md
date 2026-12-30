@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Video mode
+- PHOTO / VIDEO switch, FHD MP4 with audio, saved to Movies/DELUSIONS.
+- Looks, adjustments, Color Mixer, sharpness and ML Kit PERSON / BG regions are recorded (Android 13+).
+- False Color stays monitor-only.
+
 ## DELUSIONS v0.25.4 · B248 · Testing
 - Introduced the new marble-portrait DELUSIONS launcher icon.
 - Updated the adaptive launcher foreground while preserving the black background and transparent outer area.

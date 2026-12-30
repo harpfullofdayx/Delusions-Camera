@@ -1,5 +1,13 @@
 package com.delusions.camera.ui.screen
 
+import androidx.camera.core.UseCase
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
+import com.delusions.camera.video.VideoEffectProcessor
+import com.delusions.camera.video.VideoRecorderController
 import com.delusions.camera.ui.theme.CameraTokens
 import androidx.compose.foundation.text.BasicTextField
 import com.delusions.camera.ui.components.OpticalToggle
@@ -151,6 +159,11 @@ import kotlin.math.cos
 import kotlin.math.PI
 import kotlin.math.exp
 
+private fun unbindOwned(provider: ProcessCameraProvider?, vararg useCases: UseCase?) {
+    val owned = useCases.filterNotNull()
+    if (provider != null && owned.isNotEmpty()) runCatching { provider.unbind(*owned.toTypedArray()) }
+}
+
 private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
     val parsed = sizes.mapNotNull { value ->
         val parts = value.split("×")
@@ -204,6 +217,10 @@ fun CameraScreen(
     onCaptureReady: (ImageCapture?) -> Unit,
     onPreviewSizeChanged: (Int, Int) -> Unit,
     onResolutionApplied: (String) -> Unit,
+    videoMode: Boolean,
+    onVideoModeChange: (Boolean) -> Unit,
+    video: VideoRecorderController,
+    modeLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -217,6 +234,8 @@ fun CameraScreen(
     var boundPreview by remember { mutableStateOf<Preview?>(null) }
     var boundImageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var boundImageAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
+    var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
+    val videoProcessor = remember { if (Build.VERSION.SDK_INT >= 33) VideoEffectProcessor() else null }
     var mlKitPanelOpen by remember { mutableStateOf(false) }
     var mlKitStreaming by remember { mutableStateOf(false) }
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
@@ -255,6 +274,29 @@ fun CameraScreen(
         }
     }
 
+    if (videoProcessor != null && Build.VERSION.SDK_INT >= 33) {
+        DisposableEffect(videoProcessor) { onDispose { videoProcessor.release() } }
+        LaunchedEffect(lookState.look, adjustments, segmentationTarget, camera, previewView?.width, previewView?.height) {
+            val view = previewView ?: return@LaunchedEffect
+            videoProcessor.update(
+                lookState.look, adjustments, segmentationTarget, view.width, view.height,
+                camera?.cameraInfo?.lensFacing == CameraSelector.LENS_FACING_FRONT
+            )
+        }
+        LaunchedEffect(mlKitOverlayBitmap) { videoProcessor.setMask(mlKitOverlayBitmap) }
+    }
+
+    // The flash button acts as a torch in video mode.
+    LaunchedEffect(camera, videoMode, cameraState.flash) {
+        camera?.takeIf { it.cameraInfo.hasFlashUnit() }
+            ?.cameraControl?.enableTorch(videoMode && cameraState.flash == FlashSetting.ON)
+    }
+
+    DisposableEffect(previewView, video.isRecording) {
+        previewView?.keepScreenOn = video.isRecording
+        onDispose { previewView?.keepScreenOn = false }
+    }
+
     // A PreviewView can leave composition when the user opens another screen.
     // Release only the use cases owned by this composable, not every CameraX use case.
     DisposableEffect(previewView) {
@@ -264,9 +306,10 @@ fun CameraScreen(
             val preview = boundPreview
             val imageCapture = boundImageCapture
             val imageAnalysis = boundImageAnalysis
-            if (provider != null && preview != null && imageCapture != null) {
-                runCatching { if (imageAnalysis != null) provider.unbind(preview, imageCapture, imageAnalysis) else provider.unbind(preview, imageCapture) }
-            }
+            video.stop()
+            unbindOwned(provider, preview, imageCapture, imageAnalysis, boundVideoCapture)
+            boundVideoCapture = null
+            video.videoCapture = null
             boundProvider = null
             boundPreview = null
             boundImageCapture = null
@@ -450,7 +493,6 @@ fun CameraScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(onClick = {
-                                mlKitOverlayBitmap?.recycle()
                                 mlKitOverlayBitmap = null
                                 mlKitStatus = if (mlKitStreaming) "STREAMING…" else "PAUSED"
                             }) { Text("CLEAR", fontSize = CameraTokens.Type.micro) }
@@ -464,6 +506,30 @@ fun CameraScreen(
                     }
                 }
             }
+        }
+
+        Text(
+            if (videoMode) "VIDEO ▸ PHOTO" else "PHOTO ▸ VIDEO",
+            color = CameraTokens.Palette.primary,
+            fontSize = CameraTokens.Type.telemetry,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(CameraTokens.Space.sm)
+                .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
+                .clickable(enabled = !modeLocked, role = Role.Button) { onVideoModeChange(!videoMode) }
+                .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
+        )
+        if (video.isRecording) {
+            val seconds = video.durationNanos / 1_000_000_000L
+            Text(
+                String.format(Locale.US, "● REC %02d:%02d", seconds / 60, seconds % 60),
+                color = Color(225, 28, 48),
+                fontSize = CameraTokens.Type.telemetry,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.TopCenter).padding(CameraTokens.Space.sm)
+                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
+                    .padding(CameraTokens.Space.xs)
+            )
         }
 
         // The viewfinder remains live while image processing runs in the background.
@@ -574,7 +640,7 @@ fun CameraScreen(
     }
 
     // CameraX experiment: bind the selected Camera2 ID and report the provider inventory on failure.
-    LaunchedEffect(selectedCameraId, selectedPhysicalCameraId, selectedResolution, availableResolutionSizes, previewView, jpegQuality) {
+    LaunchedEffect(selectedCameraId, selectedPhysicalCameraId, selectedResolution, availableResolutionSizes, previewView, jpegQuality, videoMode) {
         val requestId = ++bindGeneration
         val view = previewView ?: return@LaunchedEffect
         val targetCameraId = selectedCameraId
@@ -605,9 +671,10 @@ fun CameraScreen(
         val previousPreview = boundPreview
         val previousCapture = boundImageCapture
         val previousAnalysis = boundImageAnalysis
-        if (previousProvider != null && previousPreview != null && previousCapture != null) {
-            runCatching { if (previousAnalysis != null) previousProvider.unbind(previousPreview, previousCapture, previousAnalysis) else previousProvider.unbind(previousPreview, previousCapture) }
-        }
+        video.stop()
+        video.videoCapture = null
+        unbindOwned(previousProvider, previousPreview, previousCapture, previousAnalysis, boundVideoCapture)
+        boundVideoCapture = null
         boundProvider = null
         boundPreview = null
         boundImageCapture = null
@@ -634,6 +701,46 @@ fun CameraScreen(
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             imageAnalysis.setAnalyzer(imageAnalysisExecutor) { imageProxy -> mlKitEngine.analyze(imageProxy, view) }
+            if (videoMode) {
+                // Video: Preview + VideoCapture + ML Kit analysis. No ImageCapture, to stay within stream limits.
+                try {
+                    if (targetPhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        Camera2Interop.Extender(previewBuilder).setPhysicalCameraId(targetPhysicalCameraId)
+                    }
+                    val preview = previewBuilder.build().also { it.surfaceProvider = view.surfaceProvider }
+                    val recorder = Recorder.Builder()
+                        .setQualitySelector(QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)))
+                        .build()
+                    val videoBuilder = VideoCapture.Builder(recorder)
+                    if (targetPhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        Camera2Interop.Extender(videoBuilder).setPhysicalCameraId(targetPhysicalCameraId)
+                    }
+                    val videoCapture = videoBuilder.build()
+                    val selector = if (targetCameraId != null) CameraCapabilities.cameraSelectorForId(targetCameraId)
+                        else CameraSelector.DEFAULT_BACK_CAMERA
+                    val useCases = UseCaseGroup.Builder().apply {
+                        setViewPort(stableViewPort)
+                        addUseCase(preview)
+                        addUseCase(videoCapture)
+                        addUseCase(imageAnalysis)
+                        videoProcessor?.let { addEffect(it.effect) }
+                    }.build()
+                    val bound = provider.bindToLifecycle(lifecycleOwner, selector, useCases)
+                    boundProvider = provider
+                    boundPreview = preview
+                    boundImageAnalysis = imageAnalysis
+                    boundVideoCapture = videoCapture
+                    video.videoCapture = videoCapture
+                    camera = bound
+                    cameraState.hasFlash = bound.cameraInfo.hasFlashUnit()
+                    cameraState.status = "VIDEO READY"
+                } catch (e: Exception) {
+                    DebugLog.exception("VIDEO", "CameraX video bind failed", e)
+                    cameraState.status = "VIDEO UNSUPPORTED ON THIS LENS · ${e.javaClass.simpleName}"
+                }
+                return@addListener
+            }
+            if (cameraState.status.startsWith("VIDEO")) cameraState.status = "PHOTO / READY"
             val imageCaptureBuilder = ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .setJpegQuality(jpegQuality)

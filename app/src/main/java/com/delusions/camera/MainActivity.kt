@@ -106,6 +106,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Observer
 import com.delusions.camera.look.Look
+import com.delusions.camera.video.VideoRecorderController
 import com.delusions.camera.look.LookCategory
 import com.delusions.camera.look.ColorRange
 import com.delusions.camera.look.ImageAdjustments
@@ -249,6 +250,11 @@ private fun DelusionsApp() {
     var showLooks by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf("") }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
+    var videoMode by remember { mutableStateOf(false) }
+    val video = remember { VideoRecorderController() }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Toast.makeText(context, "Video will be recorded without sound", Toast.LENGTH_LONG).show()
+    }
     var previewReferenceWidth by remember { mutableIntStateOf(0) }
     var previewReferenceHeight by remember { mutableIntStateOf(0) }
     val lensOptions = remember(permission) { if (permission) runCatching { CameraCapabilities.discoverLenses(context) }.getOrDefault(emptyList()) else emptyList() }
@@ -472,7 +478,7 @@ private fun DelusionsApp() {
                             .background(if (lookActive) Accent else Chip, RoundedCornerShape(CameraTokens.Radius.panel))
                             .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs)
                     )
-                    IconButton(onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); showSettings = true }, modifier = Modifier.size(CameraTokens.Control.iconButton)) {
+                    IconButton(enabled = !video.isRecording, onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); showSettings = true }, modifier = Modifier.size(CameraTokens.Control.iconButton)) {
                         Icon(Icons.Default.Settings, contentDescription = "Settings", tint = CameraTokens.Palette.primary, modifier = Modifier.size(CameraTokens.Control.iconVisual))
                     }
                 }
@@ -500,6 +506,15 @@ private fun DelusionsApp() {
                     onCaptureReady = { capture = it },
                     onPreviewSizeChanged = { width, height -> previewReferenceWidth = width; previewReferenceHeight = height },
                     onResolutionApplied = { actualCaptureResolution = it },
+                    videoMode = videoMode,
+                    onVideoModeChange = { enabled ->
+                        videoMode = enabled
+                        if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    video = video,
+                    modeLocked = video.isRecording || captureInProgress,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
@@ -541,7 +556,8 @@ private fun DelusionsApp() {
                 }
 
                 CameraControlDeck(
-                    onSwitchCamera = {
+                    onSwitchCamera = switchCamera@{
+                        if (video.isRecording) return@switchCamera
                         val targetFacing = if (selectedLens?.facing == CameraCharacteristics.LENS_FACING_FRONT) CameraCharacteristics.LENS_FACING_BACK else CameraCharacteristics.LENS_FACING_FRONT
                         val target = lensOptions.firstOrNull { it.facing == targetFacing && it.physicalCameraId == null }
                         if (target != null) {
@@ -562,7 +578,11 @@ private fun DelusionsApp() {
                                     legacyStoragePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                                     return@captureClick
                                 }
-                                if (captureInProgress) showWaitDialog = true
+                                if (videoMode) {
+                                    if (video.isRecording) video.stop()
+                                    else video.start(context, reportCaptureStatus)
+                                }
+                                else if (captureInProgress) showWaitDialog = true
                                 else {
                                     val imageCapture = capture
                                     if (imageCapture == null) Toast.makeText(context, "CameraX is starting or unavailable…", Toast.LENGTH_SHORT).show()
