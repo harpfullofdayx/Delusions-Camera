@@ -40,8 +40,49 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Capture debug runtime dependency tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          {
+            echo "=== debugRuntimeClasspath ==="
+            gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
+            echo
+            echo "=== ML Kit segmentation dependency insight ==="
+            gradle --no-daemon :app:dependencyInsight --dependency segmentation-selfie --configuration debugRuntimeClasspath
+            echo
+            echo "=== MediaPipe dependency insight ==="
+            gradle --no-daemon :app:dependencyInsight --dependency mediapipe --configuration debugRuntimeClasspath
+          } > release/debugRuntimeClasspath.txt
+
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Inspect APK payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > release/apk-contents.txt
+          import collections, zipfile
+          path = "app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(path) as apk:
+              entries = [e for e in apk.infolist() if not e.is_dir()]
+          print(f"APK entries: {len(entries)}")
+          print(f"APK file size: {__import__('os').path.getsize(path):,} bytes")
+          abi_totals = collections.defaultdict(int)
+          for entry in entries:
+              parts = entry.filename.split("/")
+              if len(parts) >= 3 and parts[0] == "lib":
+                  abi_totals[parts[1]] += entry.file_size
+          print("\\nNative libraries by ABI (uncompressed):")
+          for abi, size in sorted(abi_totals.items()):
+              print(f"{abi}: {size:,} bytes ({size / 1_000_000:.2f} MB)")
+          print("\\nLargest APK entries:")
+          for entry in sorted(entries, key=lambda e: e.file_size, reverse=True)[:30]:
+              print(f"{entry.file_size:>12,}  {entry.filename}")
+          PY
+          cat release/apk-contents.txt
 
       - name: Prepare release APK
         shell: bash
