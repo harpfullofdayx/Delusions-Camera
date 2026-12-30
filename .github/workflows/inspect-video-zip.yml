@@ -46,13 +46,14 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           path = Path(".github/workflows/verify-build.yml")
-          text = path.read_text()
-          if "      - Video-mode-testing" not in text:
-              marker = "      - ML-Tweaks-Testing\\n"
-              if marker not in text:
+          lines = path.read_text().splitlines()
+          if "      - Video-mode-testing" not in lines:
+              try:
+                  index = lines.index("      - ML-Tweaks-Testing")
+              except ValueError:
                   raise SystemExit("Could not locate build workflow branch list")
-              text = text.replace(marker, marker + "      - Video-mode-testing\\n", 1)
-              path.write_text(text)
+              lines.insert(index + 1, "      - Video-mode-testing")
+              path.write_text("\\n".join(lines) + "\\n")
           PY
 
           git config user.name "github-actions[bot]"
