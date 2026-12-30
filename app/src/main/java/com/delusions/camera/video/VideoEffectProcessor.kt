@@ -312,19 +312,21 @@ class VideoEffectProcessor : SurfaceProcessor {
             val scaledHeight = sourceHeight * cropScale
             val cropX = (virtualWidth - scaledWidth) * 0.5f
             val cropY = (virtualHeight - scaledHeight) * 0.5f
-            val maskValues = if (current.mirrorMask) {
-                floatArrayOf(
-                    -cropScale, 0f, virtualWidth - cropX,
-                    0f, cropScale, cropY,
-                    0f, 0f, 1f
-                )
+            // Shader local matrices map output coordinates BACK into bitmap coordinates.
+            // cropScale/cropX/cropY describe bitmap -> output placement, so use its inverse
+            // here. Passing the forward transform made the mask drift and stretch as the
+            // output aspect ratio differed from PreviewView.
+            val inverseScale = 1f / cropScale
+            val translateX = if (current.mirrorMask) {
+                sourceWidth + cropX * inverseScale
             } else {
-                floatArrayOf(
-                    cropScale, 0f, cropX,
-                    0f, cropScale, cropY,
-                    0f, 0f, 1f
-                )
+                -cropX * inverseScale
             }
+            val maskValues = floatArrayOf(
+                if (current.mirrorMask) -inverseScale else inverseScale, 0f, translateX,
+                0f, inverseScale, -cropY * inverseScale,
+                0f, 0f, 1f
+            )
             maskShader.setLocalMatrix(Matrix().apply { setValues(maskValues) })
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
