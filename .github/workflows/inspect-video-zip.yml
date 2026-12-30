@@ -1,22 +1,20 @@
-name: Inspect uploaded video-mode source
+name: Integrate uploaded video mode
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - Video-mode-testing
     paths:
-      - "Delusions-Camera-video-mode.zip"
       - ".github/workflows/inspect-video-zip.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  unpack-and-report:
+  integrate:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch repository snapshot
+      - name: Fetch branch snapshot
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -28,8 +26,10 @@ jobs:
           unset GH_TOKEN AUTH_HEADER
           git checkout --detach FETCH_HEAD
 
-      - name: Unpack uploaded ZIP and compare
+      - name: Extract Sonnet source and integrate into branch
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test -s Delusions-Camera-video-mode.zip
@@ -37,21 +37,31 @@ jobs:
           unzip -q Delusions-Camera-video-mode.zip -d extracted
           ROOT="$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n1)"
           test -n "${ROOT}"
-          echo "Archive root: ${ROOT}"
-          echo "=== Extracted files ===" > video-mode-inspection.txt
-          find "${ROOT}" -type f -printf '%P\n' | sort >> video-mode-inspection.txt
-          echo >> video-mode-inspection.txt
-          echo "=== Diff summary against Video-mode-testing branch ===" >> video-mode-inspection.txt
-          diff -qr --exclude='.git' --exclude='Delusions-Camera-video-mode.zip' . "${ROOT}" >> video-mode-inspection.txt || true
-          zip -qr extracted-video-mode-source.zip "${ROOT}"
-          cat video-mode-inspection.txt
+          test -f "${ROOT}/app/src/main/java/com/delusions/camera/video/VideoEffectProcessor.kt"
+          test -f "${ROOT}/app/src/main/java/com/delusions/camera/video/VideoRecorderController.kt"
 
-      - name: Upload extracted source and report
-        uses: actions/upload-artifact@v4
-        with:
-          name: video-mode-source-inspection
-          path: |
-            extracted-video-mode-source.zip
-            video-mode-inspection.txt
-          if-no-files-found: error
-          retention-days: 7
+          # Full snapshot of the ML-Tweaks base plus Sonnet's video changes.
+          # Copy only into this testing branch; main remains untouched.
+          cp -a "${ROOT}/." .
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path(".github/workflows/verify-build.yml")
+          text = path.read_text()
+          if "      - Video-mode-testing" not in text:
+              marker = "      - ML-Tweaks-Testing\\n"
+              if marker not in text:
+                  raise SystemExit("Could not locate build workflow branch list")
+              text = text.replace(marker, marker + "      - Video-mode-testing\\n", 1)
+              path.write_text(text)
+          PY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app CHANGELOG.md .github/workflows/verify-build.yml
+          if git diff --cached --quiet; then
+            echo "No source changes to integrate"
+            exit 0
+          fi
+          git commit -m "Integrate experimental video mode"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" push origin HEAD:refs/heads/Video-mode-testing
