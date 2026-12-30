@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · Video mode
+## DELUSIONS v0.25.5 · B249 · Video Mode Testing
 - PHOTO / VIDEO switch, FHD MP4 with audio, saved to Movies/DELUSIONS.
 - Looks, adjustments, Color Mixer, sharpness and ML Kit PERSON / BG regions are recorded (Android 13+).
 - False Color stays monitor-only.
