@@ -286,8 +286,7 @@ fun CameraScreen(
         LaunchedEffect(mlKitMaskFrame) {
             val frame = mlKitMaskFrame
             videoProcessor.setMask(
-                frame?.bitmap,
-                frame?.previewToAnalysis,
+                frame?.analysisBitmap,
                 frame?.sensorToAnalysis
             )
         }
