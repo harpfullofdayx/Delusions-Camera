@@ -120,15 +120,23 @@ class SelfieSegmentationEngine(
                 maskHeight == imageProxy.width
         val sourceWidth = if (rotatedMaskSpace) imageProxy.height else imageProxy.width
         val sourceHeight = if (rotatedMaskSpace) imageProxy.width else imageProxy.height
-        val matrix = Matrix().apply {
+        // First map mask pixels into ML Kit's rotated ImageProxy coordinate space.
+        // CoordinateTransform.transform(outMatrix) REPLACES the matrix; it does not
+        // concatenate with an existing scale matrix. Keep the two transforms separate.
+        val maskToImage = Matrix().apply {
             setScale(
                 sourceWidth.toFloat() / maskWidth,
                 sourceHeight.toFloat() / maskHeight
             )
         }
         val source = transformFactory.getOutputTransform(imageProxy)
-        CoordinateTransform(source, target).transform(matrix)
-        Canvas(output).drawBitmap(maskBitmap, matrix, Paint(Paint.FILTER_BITMAP_FLAG))
+        val imageToPreview = Matrix()
+        CoordinateTransform(source, target).transform(imageToPreview)
+        // Android Matrix.setConcat(a, b) produces a * b: mask -> image -> PreviewView.
+        val maskToPreview = Matrix().apply {
+            setConcat(imageToPreview, maskToImage)
+        }
+        Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
         maskBitmap.recycle()
         return output
     }
