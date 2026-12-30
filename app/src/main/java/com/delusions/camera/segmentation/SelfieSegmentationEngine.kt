@@ -147,9 +147,9 @@ class SelfieSegmentationEngine(
         }
 
         // ML Kit's mask is already in the rotated InputImage coordinate space.
-        // ImageProxyTransformFactory is also configured with rotation degrees enabled,
-        // so CoordinateTransform expects that same rotated coordinate space. Applying an
-        // extra inverse rotation here rotates the mask twice and displaces it in preview.
+        // The transform factory deliberately has rotation disabled, as required for
+        // coordinates that are already rotated. CoordinateTransform maps that space to
+        // PreviewView; the inverse below then converts PreviewView back to raw analysis space.
         val source = transformFactory.getOutputTransform(imageProxy)
         val imageToPreview = Matrix()
         CoordinateTransform(source, target).transform(imageToPreview)
