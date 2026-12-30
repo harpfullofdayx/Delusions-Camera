@@ -40,7 +40,9 @@ object PreviewEffects {
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
     fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null): Boolean {
-        if (look == Look.NONE && !falseColor && adjustments.isDefault) {
+        // Segmentation is itself a preview effect, even when no LOOK or adjustment is active.
+        if (look == Look.NONE && !falseColor && adjustments.isDefault &&
+            segmentationTarget == SegmentationTarget.NONE) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
             removeResizeListener(view)
             lastError = null
