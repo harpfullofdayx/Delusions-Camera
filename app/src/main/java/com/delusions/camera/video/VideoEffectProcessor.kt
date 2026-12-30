@@ -305,7 +305,7 @@ class VideoEffectProcessor : SurfaceProcessor {
         shader.setFloatUniform("spatialScale", scale)
         if (source.contains("uniform float intensity;")) shader.setFloatUniform("intensity", 1f)
         if (current.target != SegmentationTarget.NONE && currentMask != null &&
-            previewToAnalysis != null && sensorToAnalysis != null) {
+            sensorToAnalysis != null) {
             // The mask is already rasterized in raw ImageAnalysis buffer coordinates.
             // Map it directly through CameraX's sensor transforms into the actual
             // VIDEO_CAPTURE output. This avoids stretching a portrait PreviewView bitmap
