@@ -32,7 +32,9 @@ class SelfieSegmentationEngine(
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
     private val transformFactory = ImageProxyTransformFactory().apply {
-        setUsingCropRect(true)
+        // ML Kit raw-size masks cover the complete ImageProxy buffer, not only cropRect.
+        // Applying a cropRect-based transform shifts/scales the mask away from the preview.
+        setUsingCropRect(false)
         setUsingRotationDegrees(true)
     }
     private val segmenter = Segmentation.getClient(
