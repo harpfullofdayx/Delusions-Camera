@@ -301,14 +301,31 @@ class VideoEffectProcessor : SurfaceProcessor {
         if (current.target != SegmentationTarget.NONE && currentMask != null) {
             // The shader samples the mask in virtual (preview) coordinates.
             val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            maskShader.setLocalMatrix(Matrix().apply {
-                setScale(virtualWidth / currentMask.width, virtualHeight / currentMask.height)
-                // Front preview is mirrored, the recorded file (like photos) is not.
-                if (current.mirrorMask) {
-                    postScale(-1f, 1f)
-                    postTranslate(virtualWidth, 0f)
-                }
-            })
+            // ML Kit publishes this bitmap in PreviewView coordinates (the same
+            // display-oriented space used by the still-photo compositor). Map it to
+            // the video frame with CENTER_CROP, not independent X/Y scaling: preview
+            // and encoder surfaces can have different aspect ratios.
+            val sourceWidth = currentMask.width.toFloat()
+            val sourceHeight = currentMask.height.toFloat()
+            val cropScale = maxOf(virtualWidth / sourceWidth, virtualHeight / sourceHeight)
+            val scaledWidth = sourceWidth * cropScale
+            val scaledHeight = sourceHeight * cropScale
+            val cropX = (virtualWidth - scaledWidth) * 0.5f
+            val cropY = (virtualHeight - scaledHeight) * 0.5f
+            val maskValues = if (current.mirrorMask) {
+                floatArrayOf(
+                    -cropScale, 0f, virtualWidth - cropX,
+                    0f, cropScale, cropY,
+                    0f, 0f, 1f
+                )
+            } else {
+                floatArrayOf(
+                    cropScale, 0f, cropX,
+                    0f, cropScale, cropY,
+                    0f, 0f, 1f
+                )
+            }
+            maskShader.setLocalMatrix(Matrix().apply { setValues(maskValues) })
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }
