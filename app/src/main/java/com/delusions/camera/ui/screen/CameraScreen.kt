@@ -238,7 +238,7 @@ fun CameraScreen(
     }
     val imageAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    LaunchedEffect(mlKitPanelOpen, mlKitStreaming) {
+    LaunchedEffect(mlKitPanelOpen, mlKitStreaming, segmentationTarget) {
         val active = (mlKitPanelOpen && mlKitStreaming) || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
