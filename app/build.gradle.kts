@@ -15,7 +15,7 @@ android {
         versionCode = 76
         versionName = "0.25.4"
 
-        // This experimental distribution targets modern 64-bit Android devices only.
+        // Experimental distribution: ship only ARM64; CI also records the resolved runtime dependency tree.
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
