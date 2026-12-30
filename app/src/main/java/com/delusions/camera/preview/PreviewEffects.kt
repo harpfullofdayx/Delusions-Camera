@@ -1,5 +1,8 @@
 package com.delusions.camera.preview
 
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Shader
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -11,6 +14,7 @@ import com.delusions.camera.look.LookTables
 import com.delusions.camera.look.ImageAdjustments
 import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.monitor.FalseColor
+import com.delusions.camera.segmentation.SegmentationTarget
 import java.util.Locale
 import java.util.WeakHashMap
 
@@ -35,7 +39,7 @@ object PreviewEffects {
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
-    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT): Boolean {
+    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null): Boolean {
         if (look == Look.NONE && !falseColor && adjustments.isDefault) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
             removeResizeListener(view)
@@ -49,12 +53,17 @@ object PreviewEffects {
             return false
         }
         return try {
-            val source = PreviewShaders.build(look, falseColor, adjustments)
+            val masked = segmentationTarget != SegmentationTarget.NONE && segmentationMask != null
+            val source = PreviewShaders.build(look, falseColor, adjustments, masked)
             Log.d(TAG, "Applying look=$look falseColor=$falseColor; " +
                 "api=${Build.VERSION.SDK_INT}; hardwareAccelerated=${view.isHardwareAccelerated}; " +
                 "attached=${view.isAttachedToWindow}")
             val shader = RuntimeShader(source)
             if (source.contains("uniform float intensity;")) shader.setFloatUniform("intensity", 1f)
+            if (masked) {
+                shader.setInputShader("maskImage", BitmapShader(segmentationMask!!, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
+                shader.setFloatUniform("maskInvert", if (segmentationTarget == SegmentationTarget.BACKGROUND) 1f else 0f)
+            }
             val width = view.width.coerceAtLeast(1).toFloat()
             val height = view.height.coerceAtLeast(1).toFloat()
             // Preview is the reference coordinate canvas. Still-photo rendering maps its
@@ -106,11 +115,12 @@ object PreviewEffects {
 
 /** Builds AGSL source text from the shared tables, so shader and photo code cannot drift apart. */
 internal object PreviewShaders {
-    fun build(look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT): String {
+    fun build(look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, masked: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("uniform shader sourceImage;\n")
         sb.append("uniform float2 resolution;\n")
         sb.append("uniform float spatialScale;\n")
+        if (masked) { sb.append("uniform shader maskImage;\n"); sb.append("uniform float maskInvert;\n") }
         if (!falseColor && look == Look.HANDLE) sb.append("uniform float intensity;\n")
         sb.append("half4 sampleVirtual(float2 p) { return sourceImage.eval(p * spatialScale); }\n")
         if (!adjustments.colorMixer.normalized().isDefault) appendHsvHelpers(sb)
@@ -129,7 +139,12 @@ internal object PreviewShaders {
         if (falseColor) appendFalseColor(sb) else appendLook(sb, look)
         appendColorMixer(sb, adjustments.colorMixer.normalized())
         appendAdjustments(sb, adjustments.normalized())
-        sb.append("  return half4(half3(o), c.a);\n")
+        if (masked) {
+            sb.append("  float mask = maskImage.eval(fragCoord).a;\n")
+            sb.append("  mask = mix(mask, 1.0 - mask, maskInvert);\n")
+            sb.append("  float blend = smoothstep(0.06, 0.94, mask);\n")
+            sb.append("  return mix(c, half4(half3(o), c.a), blend);\n")
+        } else sb.append("  return half4(half3(o), c.a);\n")
         sb.append("}\n")
         // All spatial formulas operate in the PreviewView-sized virtual canvas.
         // Source samples are mapped back to the real input bitmap by sampleVirtual().
