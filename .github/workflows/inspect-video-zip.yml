@@ -1,0 +1,57 @@
+name: Inspect uploaded video-mode source
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - Video-mode-testing
+    paths:
+      - "Delusions-Camera-video-mode.zip"
+      - ".github/workflows/inspect-video-zip.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unpack-and-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch repository snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH_HEADER="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" fetch --no-tags origin "${GITHUB_SHA}"
+          unset GH_TOKEN AUTH_HEADER
+          git checkout --detach FETCH_HEAD
+
+      - name: Unpack uploaded ZIP and compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s Delusions-Camera-video-mode.zip
+          mkdir extracted
+          unzip -q Delusions-Camera-video-mode.zip -d extracted
+          ROOT="$(find extracted -mindepth 1 -maxdepth 1 -type d | head -n1)"
+          test -n "${ROOT}"
+          echo "Archive root: ${ROOT}"
+          echo "=== Extracted files ===" > video-mode-inspection.txt
+          find "${ROOT}" -type f -printf '%P\n' | sort >> video-mode-inspection.txt
+          echo >> video-mode-inspection.txt
+          echo "=== Diff summary against Video-mode-testing branch ===" >> video-mode-inspection.txt
+          diff -qr --exclude='.git' --exclude='Delusions-Camera-video-mode.zip' . "${ROOT}" >> video-mode-inspection.txt || true
+          zip -qr extracted-video-mode-source.zip "${ROOT}"
+          cat video-mode-inspection.txt
+
+      - name: Upload extracted source and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-mode-source-inspection
+          path: |
+            extracted-video-mode-source.zip
+            video-mode-inspection.txt
+          if-no-files-found: error
+          retention-days: 7
