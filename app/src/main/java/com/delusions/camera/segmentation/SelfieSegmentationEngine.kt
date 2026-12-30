@@ -158,10 +158,9 @@ class SelfieSegmentationEngine(
         }
         Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
 
-        // CoordinateTransform above uses the rotated ImageProxy coordinate space because
-        // transformFactory.setUsingRotationDegrees(true). CameraX sensor-to-buffer matrices,
-        // however, use the actual ImageAnalysis buffer coordinates. Convert PreviewView back
-        // through the inverse rotation so both matrices describe the same coordinate system.
+        // The mask and PreviewView mapping are in ML Kit's rotated input-image space.
+        // CameraX sensor-to-buffer matrices use the unrotated ImageAnalysis buffer space.
+        // Convert PreviewView back through the inverse rotation before composing the matrices.
         val previewToRotated = Matrix()
         if (!imageToPreview.invert(previewToRotated)) {
             maskBitmap.recycle()
