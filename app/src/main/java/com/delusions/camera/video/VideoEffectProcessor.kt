@@ -55,7 +55,6 @@ class VideoEffectProcessor : SurfaceProcessor {
 
     private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0)
     private var mask: Bitmap? = null
-    private var maskPreviewToAnalysis: Matrix? = null
     private var maskSensorToAnalysis: Matrix? = null
     private var dirty = true
     private var renderEffect: RenderEffect? = null
@@ -77,13 +76,11 @@ class VideoEffectProcessor : SurfaceProcessor {
         }
     }
 
-    /** Preview-space mask plus the exact CameraX transforms for this analysis frame. */
-    fun setMask(value: Bitmap?, previewToAnalysis: Matrix?, sensorToAnalysis: Matrix?) {
-        val previewTransform = previewToAnalysis?.let(::Matrix)
+    /** Raw ImageAnalysis-space mask plus its sensor transform, independent of preview aspect ratio. */
+    fun setMask(value: Bitmap?, sensorToAnalysis: Matrix?) {
         val sensorTransform = sensorToAnalysis?.let(::Matrix)
         handler.post {
             mask = value
-            maskPreviewToAnalysis = previewTransform
             maskSensorToAnalysis = sensorTransform
             dirty = true
         }
@@ -291,11 +288,10 @@ class VideoEffectProcessor : SurfaceProcessor {
         val current = settings
         val source = current.source ?: return
         val currentMask = mask
-        val previewToAnalysis = maskPreviewToAnalysis
         val sensorToAnalysis = maskSensorToAnalysis
         // A region was requested but no registered mask is ready: keep the clean frame.
         if (current.target != SegmentationTarget.NONE &&
-            (currentMask == null || previewToAnalysis == null || sensorToAnalysis == null)) return
+            (currentMask == null || sensorToAnalysis == null)) return
 
         val scale = if (current.referenceWidth > 0 && current.referenceHeight > 0) {
             (minOf(out.width, out.height).toFloat() / minOf(current.referenceWidth, current.referenceHeight))
@@ -310,28 +306,25 @@ class VideoEffectProcessor : SurfaceProcessor {
         if (source.contains("uniform float intensity;")) shader.setFloatUniform("intensity", 1f)
         if (current.target != SegmentationTarget.NONE && currentMask != null &&
             previewToAnalysis != null && sensorToAnalysis != null) {
-            // Map the PreviewView-space mask through the shared camera sensor into the
-            // actual VIDEO_CAPTURE output buffer. This uses CameraX's per-use-case matrices,
-            // so rotation, ViewPort crop, and front-camera mirroring stay in lockstep.
+            // The mask is already rasterized in raw ImageAnalysis buffer coordinates.
+            // Map it directly through CameraX's sensor transforms into the actual
+            // VIDEO_CAPTURE output. This avoids stretching a portrait PreviewView bitmap
+            // into a landscape recording surface.
             val sensorToEffect = out.owner.getSensorToBufferTransform()
             val analysisToEffect = Matrix()
             if (!sensorToAnalysis.invert(analysisToEffect)) return
             analysisToEffect.postConcat(sensorToEffect)
 
-            // RuntimeShader samples maskImage in virtual preview coordinates, while
-            // SurfaceOutput's matrix targets physical output pixels.
+            // RuntimeShader samples maskImage in virtual output coordinates.
             val physicalToVirtual = Matrix().apply { setScale(1f / scale, 1f / scale) }
             val analysisToVirtual = Matrix().apply {
                 setConcat(physicalToVirtual, analysisToEffect)
             }
-            val previewToVirtual = Matrix().apply {
-                setConcat(analysisToVirtual, previewToAnalysis)
-            }
-            val virtualToPreview = Matrix()
-            if (!previewToVirtual.invert(virtualToPreview)) return
+            val virtualToAnalysis = Matrix()
+            if (!analysisToVirtual.invert(virtualToAnalysis)) return
 
             val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            maskShader.setLocalMatrix(virtualToPreview)
+            maskShader.setLocalMatrix(virtualToAnalysis)
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }
