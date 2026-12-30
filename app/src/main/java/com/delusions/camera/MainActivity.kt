@@ -447,7 +447,8 @@ private fun DelusionsApp() {
             val panelOpen = showColorMixer || showLooks || showImageControls || showProfiles
             Column(
             Modifier.widthIn(max = if (wideScreen) CameraTokens.Control.viewfinderMaxWidth else CameraTokens.Control.viewfinderMaxWidth).fillMaxSize().align(Alignment.Center)
-                .background(Bg).padding(horizontal = if (wideScreen) CameraTokens.Space.xl else CameraTokens.Space.sm, vertical = if (compactHeight) CameraTokens.Space.xs else CameraTokens.Space.sm),
+                .background(Bg).padding(horizontal = if (wideScreen) CameraTokens.Space.xl else CameraTokens.Space.sm)
+                .padding(top = if (compactHeight) CameraTokens.Space.xs else CameraTokens.Space.sm, bottom = CameraTokens.Space.lg),
             verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
         ) {
             // REVAMP 2.0: compact brand rail keeps the viewfinder visually dominant.
@@ -507,14 +508,7 @@ private fun DelusionsApp() {
                     onPreviewSizeChanged = { width, height -> previewReferenceWidth = width; previewReferenceHeight = height },
                     onResolutionApplied = { actualCaptureResolution = it },
                     videoMode = videoMode,
-                    onVideoModeChange = { enabled ->
-                        videoMode = enabled
-                        if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
                     video = video,
-                    modeLocked = video.isRecording || captureInProgress,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
@@ -568,9 +562,23 @@ private fun DelusionsApp() {
                     },
                     falseColorEnabled = monitorState.falseColor,
                     falseColorSupported = PreviewEffects.isSupported,
-                    onFalseColorToggle = { monitorState.falseColor = !monitorState.falseColor }
+                    onFalseColorToggle = { monitorState.falseColor = !monitorState.falseColor },
+                    videoMode = videoMode,
+                    modeLocked = video.isRecording || captureInProgress,
+                    onVideoModeToggle = {
+                        videoMode = !videoMode
+                        if (videoMode && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    }
                 ) {
-                    Box(Modifier.size(if (veryCompactHeight || compactHeight) CameraTokens.Control.compactShutterDiameter else CameraTokens.Control.shutterDiameter).border(2.dp, CameraTokens.Palette.primary, CircleShape).padding(CameraTokens.Space.sm).background(Red, CircleShape)) {
+                    val shutterShape = if (videoMode && video.isRecording) RoundedCornerShape(8.dp) else CircleShape
+                    Box(
+                        Modifier.size(if (veryCompactHeight || compactHeight) CameraTokens.Control.compactShutterDiameter else CameraTokens.Control.shutterDiameter)
+                            .border(2.dp, CameraTokens.Palette.primary, shutterShape)
+                            .padding(CameraTokens.Space.sm)
+                            .background(Red, shutterShape)
+                    ) {
                         Surface(
                             onClick = captureClick@{
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -662,7 +670,7 @@ private fun DelusionsApp() {
                                     }
                                 }
                             },
-                            color = Color.Transparent, modifier = Modifier.fillMaxSize(), shape = CircleShape
+                            color = Color.Transparent, modifier = Modifier.fillMaxSize(), shape = shutterShape
                         ) {}
                     }
                 }
