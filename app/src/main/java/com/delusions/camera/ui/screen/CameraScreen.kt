@@ -144,6 +144,7 @@ import com.delusions.camera.state.FlashSetting
 import com.delusions.camera.state.LookState
 import com.delusions.camera.state.MonitorState
 import com.delusions.camera.segmentation.SelfieSegmentationEngine
+import com.delusions.camera.segmentation.PreviewMaskFrame
 import com.delusions.camera.segmentation.SegmentationTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -238,10 +239,12 @@ fun CameraScreen(
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var mlKitMaskFrame by remember { mutableStateOf<PreviewMaskFrame?>(null) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
-            onMask = { bitmap, elapsed ->
-                mlKitOverlayBitmap = bitmap
+            onMask = { frame, elapsed ->
+                mlKitMaskFrame = frame
+                mlKitOverlayBitmap = frame.bitmap
                 mlKitLatencyMs = elapsed
                 mlKitStatus = "STREAMING · ${elapsed} MS"
             },
@@ -260,6 +263,7 @@ fun CameraScreen(
         if (!active) {
             // Do not recycle a published mask here: Compose/RenderThread may still be sampling it.
             mlKitOverlayBitmap = null
+            mlKitMaskFrame = null
         }
     }
 
@@ -276,11 +280,17 @@ fun CameraScreen(
         LaunchedEffect(lookState.look, adjustments, segmentationTarget, camera, previewView?.width, previewView?.height) {
             val view = previewView ?: return@LaunchedEffect
             videoProcessor.update(
-                lookState.look, adjustments, segmentationTarget, view.width, view.height,
-                camera?.cameraInfo?.lensFacing == CameraSelector.LENS_FACING_FRONT
+                lookState.look, adjustments, segmentationTarget, view.width, view.height
             )
         }
-        LaunchedEffect(mlKitOverlayBitmap) { videoProcessor.setMask(mlKitOverlayBitmap) }
+        LaunchedEffect(mlKitMaskFrame) {
+            val frame = mlKitMaskFrame
+            videoProcessor.setMask(
+                frame?.bitmap,
+                frame?.previewToAnalysis,
+                frame?.sensorToAnalysis
+            )
+        }
     }
 
     // The flash button acts as a torch in video mode.
