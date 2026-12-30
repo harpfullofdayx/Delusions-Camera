@@ -598,9 +598,14 @@ fun CameraScreen(
             }
             if (requestId != bindGeneration) return@addListener
             val previewBuilder = Preview.Builder()
-            val imageAnalysis = ImageAnalysis.Builder()
+            val imageAnalysisBuilder = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
+            // Keep ML Kit on the same physical sensor as Preview and VideoCapture.
+            // Otherwise a selected physical lens can produce a different analysis FOV.
+            if (targetPhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Camera2Interop.Extender(imageAnalysisBuilder).setPhysicalCameraId(targetPhysicalCameraId)
+            }
+            val imageAnalysis = imageAnalysisBuilder.build()
             imageAnalysis.setAnalyzer(imageAnalysisExecutor) { imageProxy -> mlKitEngine.analyze(imageProxy, view) }
             if (videoMode) {
                 // Video: Preview + VideoCapture + ML Kit analysis. No ImageCapture, to stay within stream limits.
