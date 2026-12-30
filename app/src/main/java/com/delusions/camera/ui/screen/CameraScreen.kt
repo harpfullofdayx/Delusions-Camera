@@ -325,7 +325,7 @@ fun CameraScreen(
             }
         )
 
-        mlKitOverlayBitmap?.let { maskBitmap ->
+        if (mlKitPanelOpen && mlKitStreaming) mlKitOverlayBitmap?.let { maskBitmap ->
             Image(
                 bitmap = maskBitmap.asImageBitmap(),
                 contentDescription = "ML Kit segmentation overlay",
