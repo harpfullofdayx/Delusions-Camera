@@ -101,11 +101,16 @@ class SelfieSegmentationEngine(
 
         val buffer = mask.buffer.duplicate().order(ByteOrder.nativeOrder())
         buffer.rewind()
+        val confidence = FloatArray(maskWidth * maskHeight) {
+            buffer.getFloat().coerceIn(0f, 1f)
+        }
+        // Match the still-photo segmentation path: soften ML Kit confidence with the same
+        // separable [1 2 1] / 4 kernel before scaling it into display coordinates.
+        val softened = softenMask(maskWidth, maskHeight, confidence)
         val pixels = IntArray(maskWidth * maskHeight)
         for (index in pixels.indices) {
-            val personConfidence = buffer.getFloat().coerceIn(0f, 1f)
             // Raw confidence in alpha is shared by the diagnostic overlay and GPU compositor.
-            val alpha = (personConfidence * 255f).toInt().coerceIn(0, 255)
+            val alpha = (softened[index] * 255f).toInt().coerceIn(0, 255)
             pixels[index] = Color.argb(alpha, 255, 255, 255)
         }
         val maskBitmap = Bitmap.createBitmap(pixels, maskWidth, maskHeight, Bitmap.Config.ARGB_8888)
@@ -143,6 +148,29 @@ class SelfieSegmentationEngine(
         Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
         maskBitmap.recycle()
         return output
+    }
+
+    private fun softenMask(width: Int, height: Int, source: FloatArray): FloatArray {
+        val horizontal = FloatArray(source.size)
+        val result = FloatArray(source.size)
+        for (y in 0 until height) {
+            val row = y * width
+            for (x in 0 until width) {
+                val left = source[row + (x - 1).coerceAtLeast(0)]
+                val center = source[row + x]
+                val right = source[row + (x + 1).coerceAtMost(width - 1)]
+                horizontal[row + x] = (left + 2f * center + right) * 0.25f
+            }
+        }
+        for (y in 0 until height) {
+            val above = (y - 1).coerceAtLeast(0) * width
+            val row = y * width
+            val below = (y + 1).coerceAtMost(height - 1) * width
+            for (x in 0 until width) {
+                result[row + x] = (horizontal[above + x] + 2f * horizontal[row + x] + horizontal[below + x]) * 0.25f
+            }
+        }
+        return result
     }
 
     override fun close() {
