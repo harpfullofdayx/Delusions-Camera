@@ -13,7 +13,7 @@ import kotlin.math.max
  * The input bitmap is never modified; ownership of the returned bitmap belongs to the caller.
  */
 object SignatureFrameRenderer {
-    fun apply(source: Bitmap, finish: String, signature: String): Bitmap {
+    fun apply(source: Bitmap, finish: String, signature: String, fontKey: String = "CURSIVE"): Bitmap {
         val side = max(24, (minOf(source.width, source.height) * 0.045f).toInt())
         val top = side
         val bottom = max(side * 2, (source.height * 0.17f).toInt())
@@ -32,12 +32,29 @@ object SignatureFrameRenderer {
                 color = inkColor
                 textAlign = Paint.Align.CENTER
                 textSize = max(24f, source.width * 0.035f)
-                typeface = Typeface.create("cursive", Typeface.NORMAL)
+                typeface = typefaceFor(fontKey)
                 setShadowLayer(0.35f, 0f, 0.25f, if (finish.equals("BLACK", true)) Color.BLACK else Color.WHITE)
             }
             val baseline = source.height + top + (bottom * 0.64f)
             canvas.drawText(caption, output.width / 2f, baseline, textPaint)
         }
         return output
+    }
+
+    private fun typefaceFor(key: String): Typeface {
+        val (family, style) = when (key) {
+            "SERIF" -> "serif" to Typeface.NORMAL
+            "EDITORIAL" -> "serif" to Typeface.BOLD_ITALIC
+            "SANS" -> "sans-serif" to Typeface.NORMAL
+            "CONDENSED" -> "sans-serif-condensed" to Typeface.NORMAL
+            "TYPEWRITER" -> "serif-monospace" to Typeface.NORMAL
+            "CURSIVE" -> "cursive" to Typeface.NORMAL
+            "HAND" -> "casual" to Typeface.NORMAL
+            "GOTHIC" -> "fantasy" to Typeface.NORMAL
+            "CASUAL" -> "sans-serif-black" to Typeface.NORMAL
+            "MONO" -> "monospace" to Typeface.NORMAL
+            else -> "cursive" to Typeface.NORMAL
+        }
+        return Typeface.create(family, style)
     }
 }
