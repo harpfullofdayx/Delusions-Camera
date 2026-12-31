@@ -187,12 +187,22 @@ class SelfieSegmentationEngine(
         val maskToAnalysis = Matrix().apply {
             setConcat(rotatedToAnalysis, maskToRotatedImage)
         }
-        val analysisBitmap = Bitmap.createBitmap(rawWidth, rawHeight, Bitmap.Config.ARGB_8888)
-        Canvas(analysisBitmap).drawBitmap(maskBitmap, maskToAnalysis, Paint(Paint.FILTER_BITMAP_FLAG))
+        // Keep the video mask at ML Kit's native resolution. Expanding it to the full
+        // ImageAnalysis frame creates a multi-megapixel ARGB bitmap for every inference
+        // result, even though the compositor samples it as a shader texture.
+        // Convert the sensor transform into mask coordinates instead of rasterizing a
+        // full-resolution analysis bitmap.
+        val analysisToMask = Matrix()
+        if (!maskToAnalysis.invert(analysisToMask)) {
+            maskBitmap.recycle()
+            output.recycle()
+            return null
+        }
         val sensorToAnalysis = imageProxy.imageInfo.sensorToBufferTransformMatrix
-
-        maskBitmap.recycle()
-        return PreviewMaskFrame(output, analysisBitmap, sensorToAnalysis)
+        val sensorToMask = Matrix().apply {
+            setConcat(analysisToMask, sensorToAnalysis)
+        }
+        return PreviewMaskFrame(output, maskBitmap, sensorToMask)
     }
 
     private fun softenMask(width: Int, height: Int, source: FloatArray): FloatArray {
