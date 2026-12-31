@@ -182,10 +182,12 @@ class SelfieSegmentationEngine(
             )
             val dx = (viewWidth - rotatedWidth * scale) * 0.5f
             val dy = (viewHeight - rotatedHeight * scale) * 0.5f
-            val fallback = Matrix().apply {
+            val viewTransform = Matrix().apply {
                 setScale(scale, scale)
                 postTranslate(dx, dy)
-                postConcat(maskToRotatedImage)
+            }
+            val fallback = Matrix().apply {
+                setConcat(viewTransform, maskToRotatedImage)
             }
             Canvas(output).drawBitmap(maskBitmap, fallback, Paint(Paint.FILTER_BITMAP_FLAG))
         }
