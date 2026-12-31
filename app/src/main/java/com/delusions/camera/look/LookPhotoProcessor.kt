@@ -124,7 +124,7 @@ object LookPhotoProcessor {
 
             val lookStarted = System.nanoTime()
             val lookCpuStarted = if (threadProfiling) DebugLog.threadCpuTimeNanos() else 0L
-            val gpuEligible = GpuLookRenderer.isSupported() && look !in Look.retiredLooks
+            val gpuEligible = GpuLookRenderer.isSupported()
             var gpuSucceeded = false
             val applied = if (gpuEligible) {
                 onProgress?.invoke("PROCESSING", 0.03f)
