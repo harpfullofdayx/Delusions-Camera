@@ -1000,6 +1000,22 @@ private fun SettingsScreen(
             OpticalTextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
         }
 
+        Column(
+            Modifier.fillMaxWidth()
+                .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview))
+                .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.preview))
+                .padding(CameraTokens.Space.lg),
+            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+        ) {
+            Text("THE DARKROOM", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
+            Text("Make every frame\nyours.", color = CameraTokens.Palette.primary, fontSize = 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
+            Text("Capture, output and signature controls in one place.", color = Muted, fontSize = CameraTokens.Type.telemetry)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("ACTIVE LOOK", color = Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
+                Text(currentLook.label.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
+            }
+        }
+
         SettingsSectionTitle("CAPTURE & OUTPUT")
         Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
             Text("FILE FORMAT", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
@@ -1328,9 +1344,9 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
 @Composable
 private fun SettingsSectionTitle(title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-        Spacer(Modifier.height(CameraTokens.Space.xs))
-        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
-        Divider(color = Hairline)
+        Spacer(Modifier.height(CameraTokens.Space.md))
+        Text(title.uppercase(), color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, letterSpacing = 1.8.sp)
+        Divider(color = Hairline, thickness = 1.dp)
     }
 }
 
@@ -1386,10 +1402,16 @@ private fun SettingToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section)
+    Row(
+        Modifier.fillMaxWidth()
+            .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
+            .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
+            .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm),
+        horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
+            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
             Text(description, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         OpticalToggle(checked = checked, onCheckedChange = onCheckedChange)
