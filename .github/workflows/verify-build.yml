@@ -8,6 +8,7 @@ on:
       - delusions_design_revamp_experimental
       - ML-Tweaks-Testing
       - Video-mode-testing
+      - Signature-Frame-Settings
 
 jobs:
   assemble-debug:
