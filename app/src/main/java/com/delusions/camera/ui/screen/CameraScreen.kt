@@ -239,11 +239,12 @@ fun CameraScreen(
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var mlKitMaskFrame by remember { mutableStateOf<PreviewMaskFrame?>(null) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
             onMask = { frame, elapsed ->
-                mlKitMaskFrame = frame
+                // Feed the video compositor directly. Routing every mask through Compose
+                // state and a LaunchedEffect adds a scheduling hop to an already-latent stream.
+                videoProcessor?.setMask(frame.analysisBitmap, frame.sensorToAnalysis)
                 mlKitOverlayBitmap = frame.bitmap
                 mlKitLatencyMs = elapsed
                 mlKitStatus = "STREAMING · ${elapsed} MS"
@@ -263,7 +264,6 @@ fun CameraScreen(
         if (!active) {
             // Do not recycle a published mask here: Compose/RenderThread may still be sampling it.
             mlKitOverlayBitmap = null
-            mlKitMaskFrame = null
         }
     }
 
@@ -281,13 +281,6 @@ fun CameraScreen(
             val view = previewView ?: return@LaunchedEffect
             videoProcessor.update(
                 lookState.look, adjustments, segmentationTarget, view.width, view.height
-            )
-        }
-        LaunchedEffect(mlKitMaskFrame) {
-            val frame = mlKitMaskFrame
-            videoProcessor.setMask(
-                frame?.analysisBitmap,
-                frame?.sensorToAnalysis
             )
         }
     }
