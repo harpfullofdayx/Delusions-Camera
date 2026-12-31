@@ -44,7 +44,7 @@ object LookPhotoProcessor {
         "DocumentName", "ImageUniqueID", "BodySerialNumber", "CameraOwnerName"
     )
 
-    fun apply(source: File, target: File, look: Look, preserveExif: Boolean = true, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, forceEncode: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, referenceWidth: Int = 0, referenceHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, onProgress: ((String, Float) -> Unit)? = null): Boolean {
+    fun apply(source: File, target: File, look: Look, preserveExif: Boolean = true, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, forceEncode: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, referenceWidth: Int = 0, referenceHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, signatureFrameEnabled: Boolean = false, signatureFrameColor: String = "WHITE", signatureText: String = "Made with Delusions®", onProgress: ((String, Float) -> Unit)? = null): Boolean {
         val totalStarted = System.nanoTime()
         val deepProfiling = DebugLog.isProfilingEnabled(com.delusions.camera.diagnostics.ProfilingCategory.PIPELINE)
         val memoryProfiling = DebugLog.isProfilingEnabled(com.delusions.camera.diagnostics.ProfilingCategory.MEMORY)
@@ -182,6 +182,16 @@ object LookPhotoProcessor {
                 segmentationOriginal?.recycle()
                 segmentationOriginal = null
                 DebugLog.info("ML_KIT", "Region composite completed · Target=${segmentationTarget.name}")
+            }
+
+            if (signatureFrameEnabled) {
+                val framed = SignatureFrameRenderer.apply(bmp, signatureFrameColor, signatureText)
+                if (framed !== bmp) {
+                    bmp.recycle()
+                    bmp = framed
+                    decoded = framed
+                }
+                DebugLog.info("EXPORT", "Signature Frame applied · finish=$signatureFrameColor")
             }
 
             val encodingStarted = System.nanoTime()
