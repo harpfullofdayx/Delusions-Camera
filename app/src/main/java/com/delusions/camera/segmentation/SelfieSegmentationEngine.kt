@@ -46,7 +46,7 @@ private object SegmentationResultExecutor {
 }
 
 class SelfieSegmentationEngine(
-    private val onMask: (PreviewMaskFrame, Long) -> Unit,
+    private val onMask: (PreviewMaskFrame, Long, Long) -> Unit,
     private val onError: (String) -> Unit
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
@@ -87,8 +87,12 @@ class SelfieSegmentationEngine(
                 .addOnSuccessListener(SegmentationResultExecutor.executor) { mask ->
                     try {
                         if (enabled.get()) {
+                            val inferenceMs = SystemClock.elapsedRealtime() - startedAt
                             val frame = createPreviewMask(mask, imageProxy, previewView)
-                            if (frame != null) onMask(frame, SystemClock.elapsedRealtime() - startedAt)
+                            if (frame != null) {
+                                val totalMs = SystemClock.elapsedRealtime() - startedAt
+                                onMask(frame, inferenceMs, totalMs)
+                            }
                         }
                     } catch (error: Exception) {
                         onError(error.message ?: "Could not render segmentation mask")
