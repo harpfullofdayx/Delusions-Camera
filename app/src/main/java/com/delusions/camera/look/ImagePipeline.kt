@@ -87,8 +87,19 @@ object ImagePipeline {
                 var g=((c shr 8) and 255)/255f; var b=(c and 255)/255f
                 val l=(.2126f*r+.7152f*g+.0722f*b).coerceIn(0f,1f)
                 when(look) {
-                    // Retired looks: preserve enum compatibility without applying an effect.
-                    Look.DISSOCIATE, Look.COTARD -> Unit
+                    Look.DISSOCIATE -> {
+                        val separation = (r - b) * 0.10f
+                        val gray = l
+                        r = gray * 0.84f + r * 0.16f + separation + 0.025f
+                        g = gray * 0.90f + g * 0.10f + 0.035f
+                        b = gray * 1.08f + b * 0.12f - separation + 0.055f
+                    }
+                    Look.COTARD -> {
+                        val shadow = 1f - l
+                        r = l * 0.88f + 0.07f + shadow * 0.025f
+                        g = l * 0.92f + 0.08f + shadow * 0.035f
+                        b = l * 1.02f + 0.10f + shadow * 0.055f
+                    }
                     Look.NONE -> Unit
                     Look.HANDLE -> {
                         // CPU export counterpart of Handle.agsl. Keep the same tonal mapping,
@@ -694,7 +705,19 @@ object ImagePipeline {
                         g = g*0.96f + warm*0.045f + 0.008f
                         b = b*0.72f + coolShadow*0.045f
                     }
-                    Look.HALO -> Unit
+                    Look.HALO -> {
+                        // Restored luminous halo treatment, mirrored by the AGSL shader.
+                        val src = sourcePixels!!
+                        val center = brightLuma(src[y * w + x])
+                        val left = brightLuma(src[y * w + (x - 6).coerceIn(0, w - 1)])
+                        val right = brightLuma(src[y * w + (x + 6).coerceIn(0, w - 1)])
+                        val up = brightLuma(src[(y - 6).coerceIn(0, h - 1) * w + x])
+                        val down = brightLuma(src[(y + 6).coerceIn(0, h - 1) * w + x])
+                        val aura = maxOf(center, left, right, up, down).times(2.8f).coerceIn(0f, 0.78f)
+                        r += aura
+                        g += aura * 0.72f
+                        b += aura * 0.46f
+                    }
                     Look.SALVATION -> {
                         // The former HALO luminous treatment, retained under its new ECSTATIC identity.
                         val src = sourcePixels!!
