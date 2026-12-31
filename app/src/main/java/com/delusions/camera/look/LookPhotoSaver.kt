@@ -59,7 +59,7 @@ object LookPhotoSaver {
                 onStatus(if (outputFormat == Bitmap.CompressFormat.PNG) "ENCODING PNG…" else "APPLYING ${look.label}…")
                 worker.execute {
                     DebugLog.perf("QUEUE", "Capture processing worker wait=${(System.nanoTime() - queuedAt) / 1_000_000}ms · LOOK=${look.name}")
-                    val outcome = process(appContext, source, look, noExif, jpegQuality, adjustments, outputFormat, outputHeif, metadataOptions, previewWidth, previewHeight, segmentationTarget, signatureFrameEnabled, signatureFrameColor, signatureText, safeProgress)
+                    val outcome = process(appContext, source, look, noExif, jpegQuality, adjustments, outputFormat, outputHeif, metadataOptions, previewWidth, previewHeight, segmentationTarget, signatureFrameEnabled, signatureFrameColor, signatureText, signatureFont, safeProgress)
                     if (outcome != Outcome.FAILED) source.delete()
                     mainExecutor.execute {
                         when (outcome) {
