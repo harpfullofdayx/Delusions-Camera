@@ -20,6 +20,8 @@ import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
 import java.nio.ByteOrder
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -34,6 +36,14 @@ data class PreviewMaskFrame(
     /** Maps camera sensor coordinates into the ImageAnalysis buffer. */
     val sensorToAnalysis: Matrix
 )
+
+private object SegmentationResultExecutor {
+    // ML Kit Task listeners default to the Android main thread. Mask rasterization is
+    // deliberately kept off the UI thread; this executor is shared for the app lifetime.
+    val executor: Executor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "DELUSIONS_MLKitResults").apply { isDaemon = true }
+    }
+}
 
 class SelfieSegmentationEngine(
     private val onMask: (PreviewMaskFrame, Long) -> Unit,
@@ -74,7 +84,7 @@ class SelfieSegmentationEngine(
         try {
             val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
             segmenter.process(input)
-                .addOnSuccessListener { mask ->
+                .addOnSuccessListener(SegmentationResultExecutor.executor) { mask ->
                     try {
                         if (enabled.get()) {
                             val frame = createPreviewMask(mask, imageProxy, previewView)
@@ -84,10 +94,10 @@ class SelfieSegmentationEngine(
                         onError(error.message ?: "Could not render segmentation mask")
                     }
                 }
-                .addOnFailureListener { error ->
+                .addOnFailureListener(SegmentationResultExecutor.executor) { error ->
                     onError(error.message ?: "ML Kit segmentation failed")
                 }
-                .addOnCompleteListener {
+                .addOnCompleteListener(SegmentationResultExecutor.executor) {
                     imageProxy.close()
                 }
         } catch (error: Exception) {
