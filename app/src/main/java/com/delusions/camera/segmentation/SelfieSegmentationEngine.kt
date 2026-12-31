@@ -115,7 +115,9 @@ class SelfieSegmentationEngine(
         imageProxy: ImageProxy,
         previewView: PreviewView
     ): PreviewMaskFrame? {
-        val target = previewView.outputTransform ?: return null
+        // outputTransform can be temporarily null while PreviewView is rebinding
+        // (lens/resolution changes). Do not drop every ML Kit result during that window.
+        val target = previewView.outputTransform
         val viewWidth = previewView.width
         val viewHeight = previewView.height
         if (viewWidth <= 0 || viewHeight <= 0) return null
@@ -162,13 +164,31 @@ class SelfieSegmentationEngine(
 
         // ML Kit's mask is already rotated. CameraX's source transform uses the same
         // rotation so this matrix maps the mask into PreviewView coordinates.
-        val source = transformFactory.getOutputTransform(imageProxy)
-        val imageToPreview = Matrix()
-        CoordinateTransform(source, target).transform(imageToPreview)
-        val maskToPreview = Matrix().apply {
-            setConcat(imageToPreview, maskToRotatedImage)
+        if (target != null) {
+            val source = transformFactory.getOutputTransform(imageProxy)
+            val imageToPreview = Matrix()
+            CoordinateTransform(source, target).transform(imageToPreview)
+            val maskToPreview = Matrix().apply {
+                setConcat(imageToPreview, maskToRotatedImage)
+            }
+            Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
+        } else {
+            // Temporary fallback only: keep the live mask visible until CameraX publishes
+            // a valid output transform again. PreviewView uses FILL_CENTER, so mirror that
+            // crop instead of stretching the mask to the viewfinder bounds.
+            val scale = maxOf(
+                viewWidth.toFloat() / rotatedWidth.toFloat(),
+                viewHeight.toFloat() / rotatedHeight.toFloat()
+            )
+            val dx = (viewWidth - rotatedWidth * scale) * 0.5f
+            val dy = (viewHeight - rotatedHeight * scale) * 0.5f
+            val fallback = Matrix().apply {
+                setScale(scale, scale)
+                postTranslate(dx, dy)
+                postConcat(maskToRotatedImage)
+            }
+            Canvas(output).drawBitmap(maskBitmap, fallback, Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        Canvas(output).drawBitmap(maskBitmap, maskToPreview, Paint(Paint.FILTER_BITMAP_FLAG))
 
         // Video must not reuse the PreviewView-sized raster: the preview can be portrait
         // while VideoCapture is landscape. Build a second mask in raw ImageAnalysis buffer
