@@ -303,6 +303,9 @@ private fun DelusionsApp() {
     var photoFormat by remember { mutableStateOf((prefs.getString("photo_format", "JPEG") ?: "JPEG").let { if (it == "HEIF" && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) "JPEG" else it }) }
     var timerSeconds by remember { mutableIntStateOf(prefs.getInt("timer_seconds", 0).coerceIn(0, 10)) }
     var shutterSoundEnabled by remember { mutableStateOf(prefs.getBoolean("shutter_sound", true)) }
+    var signatureFrameEnabled by remember { mutableStateOf(prefs.getBoolean("signature_frame_enabled", true)) }
+    var signatureFrameColor by remember { mutableStateOf(prefs.getString("signature_frame_color", "WHITE") ?: "WHITE") }
+    var signatureText by remember { mutableStateOf(prefs.getString("signature_text", "Made with Delusions®") ?: "Made with Delusions®") }
     var captureFeedback by remember { mutableStateOf(false) }
     val shutterSound = remember { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }
     DisposableEffect(shutterSound) { onDispose { shutterSound.release() } }
@@ -421,6 +424,12 @@ private fun DelusionsApp() {
                 },
                 timerSeconds = timerSeconds,
                 shutterSoundEnabled = shutterSoundEnabled,
+                signatureFrameEnabled = signatureFrameEnabled,
+                signatureFrameColor = signatureFrameColor,
+                signatureText = signatureText,
+                onSignatureFrameEnabledChange = { signatureFrameEnabled = it; prefs.edit().putBoolean("signature_frame_enabled", it).apply() },
+                onSignatureFrameColorChange = { signatureFrameColor = it; prefs.edit().putString("signature_frame_color", it).apply() },
+                onSignatureTextChange = { signatureText = it; prefs.edit().putString("signature_text", it).apply() },
                 onShutterSoundChange = { shutterSoundEnabled = it; prefs.edit().putBoolean("shutter_sound", it).apply() },
                 onJpegQualityChange = { jpegQuality = it; prefs.edit().putInt("jpeg_quality", it).apply() },
                 onTimerChange = { timerSeconds = it; prefs.edit().putInt("timer_seconds", it).apply() },
@@ -619,6 +628,9 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
+                                                    signatureFrameEnabled = signatureFrameEnabled,
+                                                    signatureFrameColor = signatureFrameColor,
+                                                    signatureText = signatureText,
                                                     outputFormat = Bitmap.CompressFormat.PNG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -635,6 +647,9 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
+                                                    signatureFrameEnabled = signatureFrameEnabled,
+                                                    signatureFrameColor = signatureFrameColor,
+                                                    signatureText = signatureText,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     outputHeif = true,
                                                     metadataOptions = metadataOptions,
@@ -643,7 +658,7 @@ private fun DelusionsApp() {
                                                     onStatus = reportCaptureStatus,
                                                     onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
                                                 )
-                                            } else if (look == Look.NONE && adjustments.isDefault && segmentationTarget == SegmentationTarget.NONE && !noExif && metadataOptions.isFull) {
+                                            } else if (look == Look.NONE && adjustments.isDefault && segmentationTarget == SegmentationTarget.NONE && !noExif && metadataOptions.isFull && !signatureFrameEnabled) {
                                                 takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
                                             } else {
                                                 LookPhotoSaver.capture(
@@ -654,6 +669,9 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
+                                                    signatureFrameEnabled = signatureFrameEnabled,
+                                                    signatureFrameColor = signatureFrameColor,
+                                                    signatureText = signatureText,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -947,6 +965,12 @@ private fun SettingsScreen(
     onResolutionChange: (String) -> Unit,
     timerSeconds: Int,
     shutterSoundEnabled: Boolean,
+    signatureFrameEnabled: Boolean,
+    signatureFrameColor: String,
+    signatureText: String,
+    onSignatureFrameEnabledChange: (Boolean) -> Unit,
+    onSignatureFrameColorChange: (String) -> Unit,
+    onSignatureTextChange: (String) -> Unit,
     onShutterSoundChange: (Boolean) -> Unit,
     onJpegQualityChange: (Int) -> Unit,
     onTimerChange: (Int) -> Unit,
@@ -1061,6 +1085,53 @@ private fun SettingsScreen(
                 listOf(0, 3, 5, 10).forEach { seconds ->
                     MonoChoiceChip(label = if (seconds == 0) "OFF" else "${seconds}s", selected = timerSeconds == seconds, onClick = { onTimerChange(seconds) })
                 }
+            }
+        }
+
+        SettingsSectionTitle("SIGNATURE FRAME")
+        SettingToggle("SIGNATURE FRAME", "Add a Delusions instant-photo border to exported photos", signatureFrameEnabled, onSignatureFrameEnabledChange)
+        if (signatureFrameEnabled) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
+                    .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
+                    .padding(CameraTokens.Space.md),
+                verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
+            ) {
+                Text("FRAME FINISH", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
+                    listOf("WHITE", "BLACK").forEach { finish ->
+                        val selected = signatureFrameColor == finish
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(CameraTokens.Radius.panel))
+                                .background(if (selected) CameraTokens.Palette.surfaceRaised else Color.Transparent)
+                                .border(if (selected) 1.dp else 0.5.dp, if (selected) CameraTokens.Palette.primary else Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
+                                .clickable { onSignatureFrameColorChange(finish) }
+                                .padding(CameraTokens.Space.sm),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(78.dp).background(if (finish == "WHITE") Color(0xFFEDEBE6) else Color(0xFF090909), RoundedCornerShape(2.dp)).padding(7.dp)) {
+                                Box(Modifier.fillMaxSize().background(Color(0xFF777777)))
+                                Text("PHOTO", Modifier.align(Alignment.BottomCenter), color = if (finish == "WHITE") Color.Black else Color.White, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
+                            }
+                            Text(if (finish == "WHITE") "CLASSIC / WHITE" else "DARKROOM / BLACK", color = if (selected) CameraTokens.Palette.primary else Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+                }
+                Text("AUTHOR SIGNATURE", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
+                OutlinedTextField(
+                    value = signatureText,
+                    onValueChange = { onSignatureTextChange(it.take(32)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    textStyle = TextStyle(fontFamily = FontFamily.Cursive, fontSize = 22.sp, color = CameraTokens.Palette.primary),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = CameraTokens.Palette.primary,
+                        unfocusedBorderColor = Hairline,
+                        cursorColor = CameraTokens.Palette.primary
+                    )
+                )
+                Text("A handwritten-style signature, printed in the lower margin. The original image remains untouched.", color = Muted, fontSize = CameraTokens.Type.telemetry)
             }
         }
 
