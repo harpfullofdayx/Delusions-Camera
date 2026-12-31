@@ -30,6 +30,7 @@ import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.util.Size
@@ -236,6 +237,7 @@ fun CameraScreen(
     var boundImageAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
     var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     val videoProcessor = remember { if (Build.VERSION.SDK_INT >= 33) VideoEffectProcessor() else null }
+    val mlKitMainHandler = remember { Handler(Looper.getMainLooper()) }
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -245,13 +247,17 @@ fun CameraScreen(
                 // Feed the video compositor directly. Routing every mask through Compose
                 // state and a LaunchedEffect adds a scheduling hop to an already-latent stream.
                 videoProcessor?.setMask(frame.analysisBitmap, frame.sensorToAnalysis)
-                mlKitOverlayBitmap = frame.bitmap
-                mlKitLatencyMs = elapsed
-                mlKitStatus = "STREAMING · ${elapsed} MS"
+                mlKitMainHandler.post {
+                    mlKitOverlayBitmap = frame.bitmap
+                    mlKitLatencyMs = elapsed
+                    mlKitStatus = "STREAMING · ${elapsed} MS"
+                }
             },
             onError = { message ->
-                mlKitStatus = "FAILED · ${message.take(42)}"
-                DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
+                mlKitMainHandler.post {
+                    mlKitStatus = "FAILED · ${message.take(42)}"
+                    DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
+                }
             }
         )
     }
