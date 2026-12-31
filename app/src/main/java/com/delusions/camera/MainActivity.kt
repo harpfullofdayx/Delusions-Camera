@@ -1148,7 +1148,7 @@ private fun SettingsScreen(
                         cursorColor = CameraTokens.Palette.primary
                     )
                 )
-                Text("A handwritten-style signature, printed in the lower margin. The original image remains untouched.", color = Muted, fontSize = CameraTokens.Type.telemetry)
+                Text("A handwritten-style signature, composed into the exported photo. The live camera preview stays clean.", color = Muted, fontSize = CameraTokens.Type.telemetry)
             }
         }
 
