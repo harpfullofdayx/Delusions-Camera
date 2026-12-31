@@ -591,6 +591,10 @@ fun CameraScreen(
             if (requestId != bindGeneration) return@addListener
             val previewBuilder = Preview.Builder()
             val imageAnalysisBuilder = ImageAnalysis.Builder()
+                // Segmentation does not benefit from a full-resolution camera stream.
+                // A smaller analysis input reduces ML Kit inference time and CPU/GPU
+                // work while Preview and VideoCapture keep their own requested quality.
+                .setTargetResolution(Size(640, 480))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
             // Keep ML Kit on the same physical sensor as Preview and VideoCapture.
             // Otherwise a selected physical lens can produce a different analysis FOV.
