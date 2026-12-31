@@ -328,13 +328,20 @@ class VideoEffectProcessor : SurfaceProcessor {
             val analysisToVirtual = Matrix().apply {
                 setConcat(physicalToVirtual, analysisToEffect)
             }
+            // ML Kit's video analysis orientation is quarter-turned relative to the
+            // landscape VideoCapture surface on this path. Rotate the mapped mask
+            // clockwise around the output centre so the person mask occupies the
+            // same upright region as the photo-mode result instead of being displaced
+            // toward the right edge of the recording.
+            val videoOrientationCorrection = Matrix().apply {
+                setRotate(90f, virtualWidth * 0.5f, virtualHeight * 0.5f)
+            }
+            val maskToVirtual = Matrix().apply {
+                setConcat(videoOrientationCorrection, analysisToVirtual)
+            }
             // Shader local matrices describe the bitmap's local-to-canvas transform.
-            // analysisToVirtual maps raw ImageAnalysis bitmap coordinates into the
-            // virtual output canvas, so pass it directly. Supplying its inverse makes
-            // the mask transform run in the wrong direction (commonly leaving the
-            // subject mask displaced toward one side in landscape video).
             val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            maskShader.setLocalMatrix(analysisToVirtual)
+            maskShader.setLocalMatrix(maskToVirtual)
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }
