@@ -243,14 +243,14 @@ fun CameraScreen(
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
-            onMask = { frame, elapsed ->
+            onMask = { frame, inferenceMs, totalMs ->
                 // Feed the video compositor directly. Routing every mask through Compose
                 // state and a LaunchedEffect adds a scheduling hop to an already-latent stream.
                 videoProcessor?.setMask(frame.analysisBitmap, frame.sensorToAnalysis)
                 mlKitMainHandler.post {
                     mlKitOverlayBitmap = frame.bitmap
-                    mlKitLatencyMs = elapsed
-                    mlKitStatus = "STREAMING · ${elapsed} MS"
+                    mlKitLatencyMs = totalMs
+                    mlKitStatus = "STREAMING · ML ${inferenceMs} MS · PIPE ${totalMs} MS"
                 }
             },
             onError = { message ->
