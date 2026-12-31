@@ -36,7 +36,8 @@ object LookPhotoSaver {
         onProgress?.invoke(stage, value.coerceIn(0f, 1f))
     }
 
-    fun capture(context: Context, imageCapture: ImageCapture, look: Look, noExif: Boolean = false, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, outputHeif: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, previewWidth: Int = 0, previewHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, signatureFrameEnabled: Boolean = false, signatureFrameColor: String = "WHITE", signatureText: String = "Made with Delusions®", onStatus: (String) -> Unit, onProgress: ((String, Float) -> Unit)? = null) {
+    fun capture(context: Context, imageCapture: ImageCapture, look: Look, noExif: Boolean = false, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, outputHeif: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, previewWidth: Int = 0, previewHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, signatureFrameEnabled: Boolean = false, signatureFrameColor: String = "WHITE", signatureText: String = "Made with Delusions®",
+        signatureFont: String = "CURSIVE", onStatus: (String) -> Unit, onProgress: ((String, Float) -> Unit)? = null) {
         val appContext = context.applicationContext
         val mainExecutor = ContextCompat.getMainExecutor(appContext)
         val safeProgress: ((String, Float) -> Unit)? = onProgress?.let { callback -> { stage, value -> mainExecutor.execute { callback(stage, value) } } }
@@ -172,6 +173,7 @@ object LookPhotoSaver {
                 signatureFrameEnabled = signatureFrameEnabled,
                 signatureFrameColor = signatureFrameColor,
                 signatureText = signatureText,
+            signatureFont = signatureFont,
                 onProgress = { stage, value ->
                     val weighted = when (stage) {
                         "DECODING" -> value * 0.12f
