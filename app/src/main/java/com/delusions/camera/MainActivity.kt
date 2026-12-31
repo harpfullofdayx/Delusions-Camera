@@ -444,7 +444,8 @@ private fun DelusionsApp() {
                     showGrid = false; gridOpacity = 0.45f; gridColor = CameraTokens.Palette.primary.toArgb(); showCrosshair = false; showHorizon = false
                     noExif = false; metadataDateTime = true; metadataCamera = true; metadataLocation = true; metadataAdditional = true
                     jpegQuality = 95; photoFormat = "JPEG"; timerSeconds = 0; shutterSoundEnabled = true
-                    prefs.edit().remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
+                    signatureFrameEnabled = true; signatureFrameColor = "WHITE"; signatureText = "Made with Delusions®"
+                    prefs.edit().remove("signature_frame_enabled").remove("signature_frame_color").remove("signature_text").remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
                 },
                 onBack = { showSettings = false }
             )
