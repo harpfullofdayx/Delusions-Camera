@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.role
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.content.Context
 import android.media.MediaActionSound
 import android.hardware.camera2.CameraCharacteristics
@@ -306,6 +307,7 @@ private fun DelusionsApp() {
     var signatureFrameEnabled by remember { mutableStateOf(prefs.getBoolean("signature_frame_enabled", true)) }
     var signatureFrameColor by remember { mutableStateOf(prefs.getString("signature_frame_color", "WHITE") ?: "WHITE") }
     var signatureText by remember { mutableStateOf(prefs.getString("signature_text", "Made with Delusions®") ?: "Made with Delusions®") }
+    var signatureFont by remember { mutableStateOf(prefs.getString("signature_font", "CURSIVE") ?: "CURSIVE") }
     var captureFeedback by remember { mutableStateOf(false) }
     val shutterSound = remember { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }
     DisposableEffect(shutterSound) { onDispose { shutterSound.release() } }
@@ -427,6 +429,8 @@ private fun DelusionsApp() {
                 signatureFrameEnabled = signatureFrameEnabled,
                 signatureFrameColor = signatureFrameColor,
                 signatureText = signatureText,
+                signatureFont = signatureFont,
+                onSignatureFontChange = { signatureFont = it; prefs.edit().putString("signature_font", it).apply() },
                 onSignatureFrameEnabledChange = { signatureFrameEnabled = it; prefs.edit().putBoolean("signature_frame_enabled", it).apply() },
                 onSignatureFrameColorChange = { signatureFrameColor = it; prefs.edit().putString("signature_frame_color", it).apply() },
                 onSignatureTextChange = { signatureText = it; prefs.edit().putString("signature_text", it).apply() },
@@ -444,8 +448,8 @@ private fun DelusionsApp() {
                     showGrid = false; gridOpacity = 0.45f; gridColor = CameraTokens.Palette.primary.toArgb(); showCrosshair = false; showHorizon = false
                     noExif = false; metadataDateTime = true; metadataCamera = true; metadataLocation = true; metadataAdditional = true
                     jpegQuality = 95; photoFormat = "JPEG"; timerSeconds = 0; shutterSoundEnabled = true
-                    signatureFrameEnabled = true; signatureFrameColor = "WHITE"; signatureText = "Made with Delusions®"
-                    prefs.edit().remove("signature_frame_enabled").remove("signature_frame_color").remove("signature_text").remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
+                    signatureFrameEnabled = true; signatureFrameColor = "WHITE"; signatureText = "Made with Delusions®"; signatureFont = "CURSIVE"
+                    prefs.edit().remove("signature_frame_enabled").remove("signature_frame_color").remove("signature_text").remove("signature_font").remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
                 },
                 onBack = { showSettings = false }
             )
@@ -632,6 +636,7 @@ private fun DelusionsApp() {
                                                     signatureFrameEnabled = signatureFrameEnabled,
                                                     signatureFrameColor = signatureFrameColor,
                                                     signatureText = signatureText,
+                                                    signatureFont = signatureFont,
                                                     outputFormat = Bitmap.CompressFormat.PNG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -942,6 +947,23 @@ private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
 }
 
 
+private fun signatureFontFamily(key: String): FontFamily {
+    val (family, style) = when (key) {
+        "SERIF" -> "serif" to Typeface.NORMAL
+        "EDITORIAL" -> "serif" to Typeface.BOLD_ITALIC
+        "SANS" -> "sans-serif" to Typeface.NORMAL
+        "CONDENSED" -> "sans-serif-condensed" to Typeface.NORMAL
+        "TYPEWRITER" -> "serif-monospace" to Typeface.NORMAL
+        "CURSIVE" -> "cursive" to Typeface.NORMAL
+        "HAND" -> "casual" to Typeface.NORMAL
+        "GOTHIC" -> "fantasy" to Typeface.NORMAL
+        "CASUAL" -> "sans-serif-black" to Typeface.NORMAL
+        "MONO" -> "monospace" to Typeface.NORMAL
+        else -> "cursive" to Typeface.NORMAL
+    }
+    return FontFamily(Typeface.create(family, style))
+}
+
 @Composable
 private fun SettingsScreen(
     showGrid: Boolean,
@@ -969,6 +991,8 @@ private fun SettingsScreen(
     signatureFrameEnabled: Boolean,
     signatureFrameColor: String,
     signatureText: String,
+    signatureFont: String,
+    onSignatureFontChange: (String) -> Unit,
     onSignatureFrameEnabledChange: (Boolean) -> Unit,
     onSignatureFrameColorChange: (String) -> Unit,
     onSignatureTextChange: (String) -> Unit,
@@ -1141,14 +1165,35 @@ private fun SettingsScreen(
                     onValueChange = { onSignatureTextChange(it.take(32)) },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    textStyle = TextStyle(fontFamily = FontFamily.Cursive, fontSize = 22.sp, color = CameraTokens.Palette.primary),
+                    textStyle = TextStyle(fontFamily = signatureFontFamily(signatureFont), fontSize = 22.sp, color = CameraTokens.Palette.primary),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = CameraTokens.Palette.primary,
                         unfocusedBorderColor = Hairline,
                         cursorColor = CameraTokens.Palette.primary
                     )
                 )
-                Text("A handwritten-style signature, composed into the exported photo. The live camera preview stays clean.", color = Muted, fontSize = CameraTokens.Type.telemetry)
+                Text("TYPEFACE", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
+                val signatureFonts = listOf("SERIF" to "CLASSIC SERIF", "EDITORIAL" to "EDITORIAL", "SANS" to "MODERN SANS", "CONDENSED" to "CONDENSED", "TYPEWRITER" to "TYPEWRITER", "CURSIVE" to "CURSIVE", "HAND" to "HANDWRITTEN", "GOTHIC" to "BLACKLETTER", "CASUAL" to "CASUAL", "MONO" to "MONOSPACE")
+                Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
+                    signatureFonts.chunked(2).forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
+                            pair.forEach { (key, label) ->
+                                val selected = signatureFont == key
+                                Column(Modifier.weight(1f).clip(RoundedCornerShape(CameraTokens.Radius.panel))
+                                    .background(if (selected) CameraTokens.Palette.surfaceRaised else Color.Transparent)
+                                    .border(1.dp, if (selected) CameraTokens.Palette.primary else Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
+                                    .clickable { onSignatureFontChange(key) }.padding(CameraTokens.Space.sm),
+                                    verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
+                                    Text("Made with Delusions®", fontFamily = signatureFontFamily(key), fontSize = 17.sp,
+                                        color = CameraTokens.Palette.primary, maxLines = 1)
+                                    Text(label, color = if (selected) CameraTokens.Palette.primary else Muted,
+                                        fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("The selected style is applied to exported frames.", color = Muted, fontSize = CameraTokens.Type.telemetry)
             }
         }
 
