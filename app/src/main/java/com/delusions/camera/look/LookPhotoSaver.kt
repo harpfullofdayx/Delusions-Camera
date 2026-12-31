@@ -151,6 +151,7 @@ object LookPhotoSaver {
         signatureFrameEnabled: Boolean = false,
         signatureFrameColor: String = "WHITE",
         signatureText: String = "Made with Delusions®",
+        signatureFont: String = "CURSIVE",
         onProgress: ((String, Float) -> Unit)? = null
     ): Outcome {
         var processed: File? = null
