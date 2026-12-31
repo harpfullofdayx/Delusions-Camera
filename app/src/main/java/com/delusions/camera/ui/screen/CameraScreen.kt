@@ -324,17 +324,12 @@ fun CameraScreen(
         }
     }
 
-    // Match the viewfinder container to the selected capture aspect ratio.
-    // PreviewView can keep FILL_CENTER without cropping the selected frame to the
-    // unrelated aspect ratio of the surrounding screen layout.
-    val requestedPreviewSize = resolutionSizeForMode(selectedResolution, availableResolutionSizes)
-    val previewAspectRatio = requestedPreviewSize?.let { size ->
-        minOf(size.width, size.height).toFloat() / maxOf(size.width, size.height).toFloat()
-    }
+    // Keep the original main-branch viewfinder geometry. The parent owns the
+    // available camera area; PreviewView fills that area with FILL_CENTER.
+    // Do not derive the preview container size from the selected photo resolution.
     // v0.1.1 layout fix kept: preview and overlays share one root Box that receives the caller's modifier.
     Box(
         modifier = modifier
-            .then(if (previewAspectRatio != null) Modifier.aspectRatio(previewAspectRatio) else Modifier)
             .clipToBounds()
             // Tap to focus + meter.
             .pointerInput(camera, previewView) {
