@@ -22,6 +22,7 @@ import com.delusions.camera.segmentation.SegmentationTarget
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Applies the live Look / adjustments / ML Kit region to the VideoCapture stream only.
@@ -56,6 +57,9 @@ class VideoEffectProcessor : SurfaceProcessor {
     private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0)
     private var mask: Bitmap? = null
     private var maskSensorToAnalysis: Matrix? = null
+    private data class PendingMask(val bitmap: Bitmap?, val sensorTransform: Matrix?)
+    // Producers overwrite this slot; the render thread consumes only the newest mask.
+    private val pendingMask = AtomicReference<PendingMask?>(null)
     private var dirty = true
     private var renderEffect: RenderEffect? = null
 
@@ -78,12 +82,9 @@ class VideoEffectProcessor : SurfaceProcessor {
 
     /** Raw ImageAnalysis-space mask plus its sensor transform, independent of preview aspect ratio. */
     fun setMask(value: Bitmap?, sensorToAnalysis: Matrix?) {
-        val sensorTransform = sensorToAnalysis?.let(::Matrix)
-        handler.post {
-            mask = value
-            maskSensorToAnalysis = sensorTransform
-            dirty = true
-        }
+        // Do not enqueue one handler task per inference result. If rendering falls behind,
+        // queued tasks would replay stale masks and make the subject appear to lag.
+        pendingMask.set(PendingMask(value, sensorToAnalysis?.let(::Matrix)))
     }
 
     // ---- EGL ----
@@ -266,6 +267,13 @@ class VideoEffectProcessor : SurfaceProcessor {
                 it.fence.awaitForever()
                 val buffer = it.hardwareBuffer ?: return
                 try {
+                    // Consume only the most recent completed segmentation result for this
+                    // output frame. Intermediate masks are intentionally dropped.
+                    pendingMask.getAndSet(null)?.let { latest ->
+                        mask = latest.bitmap
+                        maskSensorToAnalysis = latest.sensorTransform
+                        dirty = true
+                    }
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB)) ?: return
                     if (dirty) rebuildEffect(out)
                     out.node.setRenderEffect(renderEffect)
