@@ -16,6 +16,7 @@ import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.monitor.FalseColor
 import com.delusions.camera.segmentation.SegmentationTarget
 import com.delusions.camera.segmentation.FaceData
+import com.delusions.camera.segmentation.isFresh
 import java.util.Locale
 import java.util.WeakHashMap
 
