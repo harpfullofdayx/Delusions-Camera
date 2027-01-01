@@ -21,7 +21,6 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.facemesh.FaceMesh
 import com.google.mlkit.vision.facemesh.FaceMeshDetection
 import com.google.mlkit.vision.facemesh.FaceMeshDetector
-import com.google.mlkit.vision.facemesh.FaceMeshDetectorOptions
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
@@ -143,7 +142,7 @@ class SelfieSegmentationEngine(
             .build()
     )
     private val faceMeshDetector: FaceMeshDetector =
-        FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS)
+        FaceMeshDetection.getClient()
 
     fun setEnabled(value: Boolean) {
         enabled.set(value)
@@ -222,7 +221,7 @@ class SelfieSegmentationEngine(
                                     val faces = meshes.map { mesh ->
                                         val points = FloatArray(mesh.allPoints.size * 3)
                                         mesh.allPoints.forEach { point ->
-                                            val offset = point.index() * 3
+                                            val offset = point.index * 3
                                             val position = point.position
                                             if (offset >= 0 && offset + 2 < points.size) {
                                                 points[offset] = position.x
@@ -235,7 +234,7 @@ class SelfieSegmentationEngine(
                                         mesh.allTriangles.forEach { triangle ->
                                             triangle.allPoints().forEach { point ->
                                                 if (triangleOffset < triangles.size) {
-                                                    triangles[triangleOffset++] = point.index()
+                                                    triangles[triangleOffset++] = point.index
                                                 }
                                             }
                                         }
@@ -265,7 +264,7 @@ class SelfieSegmentationEngine(
                                             "lowerLipBottom" to contour(FaceMesh.LOWER_LIP_BOTTOM),
                                             "noseBridge" to contour(FaceMesh.NOSE_BRIDGE)
                                         )
-                                        FaceMeshFace(Rect(mesh.boundingBox()), points, triangles, contours)
+                                        FaceMeshFace(Rect(mesh.boundingBox), points, triangles, contours)
                                     }
                                     val overlay = createFaceMeshOverlay(meshes, imageProxy, previewView)
                                     onFaceMesh(
