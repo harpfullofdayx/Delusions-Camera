@@ -116,8 +116,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_VideoMode_Experimental_v0.25.8_Build${GITHUB_RUN_NUMBER}.apk"
-          test -s "release/DELUSIONS_VideoMode_Experimental_v0.25.8_Build${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_VideoMode_Experimental_v0.25.9_Build${GITHUB_RUN_NUMBER}.apk"
+          test -s "release/DELUSIONS_VideoMode_Experimental_v0.25.9_Build${GITHUB_RUN_NUMBER}.apk"
 
       - name: Upload APK for isolated release job
         uses: actions/upload-artifact@v4
@@ -143,8 +143,8 @@ jobs:
       - name: Publish GitHub pre-release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: video-mode-v0.25.8-b${{ github.run_number }}
-          name: DELUSIONS Video Mode Experimental · v0.25.8 · Build ${{ github.run_number }}
+          tag_name: video-mode-v0.25.9-b${{ github.run_number }}
+          name: DELUSIONS Video Mode Experimental · v0.25.9 · Build ${{ github.run_number }}
           target_commitish: Signature-Frame-Settings
           token: ${{ github.token }}
           prerelease: true
