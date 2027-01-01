@@ -1,11 +1,12 @@
-name: Integrate uploaded video mode
+name: Integrate uploaded video mode and build
 
 on:
   push:
     branches:
-      - Video-mode-testing
+      - Claude-Fixed-Import
     paths:
       - ".github/workflows/inspect-video-zip.yml"
+      - "Delusions-Camera-video-mode.zip"
 
 permissions:
   contents: write
@@ -13,6 +14,8 @@ permissions:
 jobs:
   integrate:
     runs-on: ubuntu-latest
+    outputs:
+      commit_sha: ${{ steps.integrate.outputs.commit_sha }}
     steps:
       - name: Fetch branch snapshot
         env:
@@ -26,7 +29,8 @@ jobs:
           unset GH_TOKEN AUTH_HEADER
           git checkout --detach FETCH_HEAD
 
-      - name: Extract Sonnet source and integrate into branch
+      - name: Extract and integrate source
+        id: integrate
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -39,30 +43,75 @@ jobs:
           test -n "${ROOT}"
           test -f "${ROOT}/app/src/main/java/com/delusions/camera/video/VideoEffectProcessor.kt"
           test -f "${ROOT}/app/src/main/java/com/delusions/camera/video/VideoRecorderController.kt"
-
-          # Full snapshot of the ML-Tweaks base plus Sonnet's video changes.
-          # Copy only into this testing branch; main remains untouched.
           cp -a "${ROOT}/." .
-          python3 - <<'PY'
-          from pathlib import Path
-          path = Path(".github/workflows/verify-build.yml")
-          lines = path.read_text().splitlines()
-          if "      - Video-mode-testing" not in lines:
-              try:
-                  index = lines.index("      - ML-Tweaks-Testing")
-              except ValueError:
-                  raise SystemExit("Could not locate build workflow branch list")
-              lines.insert(index + 1, "      - Video-mode-testing")
-              path.write_text(chr(10).join(lines) + chr(10))
-          PY
-
+          rm -f Delusions-Camera-video-mode.zip
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add app CHANGELOG.md
+          git add -A
           if git diff --cached --quiet; then
             echo "No source changes to integrate"
-            exit 0
+          else
+            git commit -m "Integrate fixed video mode source"
+            AUTH_HEADER="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+            git -c http.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" push origin HEAD:refs/heads/Claude-Fixed-Import
           fi
-          git commit -m "Integrate experimental video mode"
+          echo "commit_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: integrate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout integrated source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INTEGRATED_SHA: ${{ needs.integrate.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
           AUTH_HEADER="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
-          git -c http.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" push origin HEAD:refs/heads/Video-mode-testing
+          git -c http.extraheader="AUTHORIZATION: basic ${AUTH_HEADER}" fetch --no-tags origin "${INTEGRATED_SHA}"
+          unset GH_TOKEN AUTH_HEADER
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Prepare APK
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_FixedImport_Build${GITHUB_RUN_NUMBER}.apk"
+          test -s "release/DELUSIONS_FixedImport_Build${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: delusions-fixed-import-apk
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fixed-import-b${{ github.run_number }}
+          name: DELUSIONS Fixed Import · Build ${{ github.run_number }}
+          target_commitish: ${{ needs.integrate.outputs.commit_sha }}
+          prerelease: true
+          draft: false
+          generate_release_notes: true
+          files: release/*.apk
