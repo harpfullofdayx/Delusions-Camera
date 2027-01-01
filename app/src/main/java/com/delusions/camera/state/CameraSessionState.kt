@@ -13,7 +13,8 @@ import androidx.compose.ui.geometry.Offset
 enum class FlashSetting(val imageCaptureMode: Int) {
     OFF(ImageCapture.FLASH_MODE_OFF),
     AUTO(ImageCapture.FLASH_MODE_AUTO),
-    ON(ImageCapture.FLASH_MODE_ON);
+    ON(ImageCapture.FLASH_MODE_ON),
+    TORCH(ImageCapture.FLASH_MODE_OFF);
 
     fun next(): FlashSetting {
         val all = values()
