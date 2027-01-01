@@ -70,6 +70,47 @@ data class FaceData(
 
 typealias FaceMeshFrame = FaceData
 
+enum class FaceRegion(val key: String) {
+    FACE("face"),
+    LEFT_EYE("leftEye"),
+    RIGHT_EYE("rightEye"),
+    LEFT_BROW_TOP("leftBrowTop"),
+    LEFT_BROW_BOTTOM("leftBrowBottom"),
+    RIGHT_BROW_TOP("rightBrowTop"),
+    RIGHT_BROW_BOTTOM("rightBrowBottom"),
+    UPPER_LIP_TOP("upperLipTop"),
+    UPPER_LIP_BOTTOM("upperLipBottom"),
+    LOWER_LIP_TOP("lowerLipTop"),
+    LOWER_LIP_BOTTOM("lowerLipBottom"),
+    NOSE_BRIDGE("noseBridge")
+}
+
+data class FacePoint3D(val x: Float, val y: Float, val z: Float)
+
+fun FaceMeshFace.point(index: Int): FacePoint3D? {
+    val offset = index * 3
+    if (offset < 0 || offset + 2 >= points.size) return null
+    return FacePoint3D(points[offset], points[offset + 1], points[offset + 2])
+}
+
+fun FaceMeshFace.contour(region: FaceRegion): List<FacePoint3D> {
+    val values = contours[region.key] ?: return emptyList()
+    return values.indices.step(3).mapNotNull { offset ->
+        if (offset + 2 < values.size) FacePoint3D(values[offset], values[offset + 1], values[offset + 2]) else null
+    }
+}
+
+fun FaceMeshFace.normalizedPoint(index: Int, imageWidth: Int, imageHeight: Int): FacePoint3D? {
+    if (imageWidth <= 0 || imageHeight <= 0) return null
+    val value = point(index) ?: return null
+    return FacePoint3D(value.x / imageWidth, value.y / imageHeight, value.z / imageWidth)
+}
+
+fun FaceData.primaryFace(): FaceMeshFace? = faces.maxByOrNull { it.bounds.width() * it.bounds.height() }
+
+fun FaceData.isFresh(nowMs: Long = SystemClock.elapsedRealtime(), maxAgeMs: Long = 250L): Boolean =
+    nowMs >= timestampMs && nowMs - timestampMs <= maxAgeMs
+
 private object SegmentationResultExecutor {
     // ML Kit Task listeners default to the Android main thread. Mask rasterization is
     // deliberately kept off the UI thread; this executor is shared for the app lifetime.
