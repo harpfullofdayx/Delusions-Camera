@@ -15,7 +15,7 @@ android {
         versionCode = 79
         versionName = "0.25.7"
 
-        // Experimental distribution: ship only ARM64; CI also records the resolved runtime dependency tree.
+        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the bundled segmentation and Face Mesh payload.
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
