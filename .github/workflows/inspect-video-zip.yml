@@ -1,6 +1,7 @@
 name: Integrate uploaded video mode and build
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - Claude-Fixed-Import
