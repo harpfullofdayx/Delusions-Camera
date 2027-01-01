@@ -15,6 +15,7 @@ import com.delusions.camera.look.ImageAdjustments
 import com.delusions.camera.look.GpuLookRenderer
 import com.delusions.camera.monitor.FalseColor
 import com.delusions.camera.segmentation.SegmentationTarget
+import com.delusions.camera.segmentation.FaceData
 import java.util.Locale
 import java.util.WeakHashMap
 
@@ -39,7 +40,8 @@ object PreviewEffects {
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
-    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null, faceMeshOverlay: Bitmap? = null): Boolean {
+    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null, faceData: FaceData? = null): Boolean {
+        val faceMeshOverlay = faceData?.takeIf { it.isFresh() }?.overlayBitmap
         // Segmentation is itself a preview effect, even when no LOOK or adjustment is active.
         if (look == Look.NONE && !falseColor && adjustments.isDefault &&
             segmentationTarget == SegmentationTarget.NONE && faceMeshOverlay == null) {
