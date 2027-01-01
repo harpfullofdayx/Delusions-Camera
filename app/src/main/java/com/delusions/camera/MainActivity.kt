@@ -337,6 +337,22 @@ private fun DelusionsApp() {
     } ?: lensOptions.firstOrNull {
         it.facing == CameraCharacteristics.LENS_FACING_BACK && it.physicalCameraId == null
     }
+
+    DisposableEffect(selectedLens?.cameraId, cameraState.flash) {
+        val activityWindow = (context as? android.app.Activity)?.window
+        val useScreenTorch = selectedLens?.facing == CameraCharacteristics.LENS_FACING_FRONT &&
+            cameraState.flash == FlashSetting.TORCH
+        val previousBrightness = activityWindow?.attributes?.screenBrightness ?: -1f
+        if (useScreenTorch && activityWindow != null) {
+            activityWindow.attributes = activityWindow.attributes.apply { screenBrightness = 1f }
+        }
+        onDispose {
+            if (useScreenTorch && activityWindow != null) {
+                activityWindow.attributes = activityWindow.attributes.apply { screenBrightness = previousBrightness }
+            }
+        }
+    }
+
     var availableResolutionSizes by remember { mutableStateOf(emptyList<String>()) }
     var resolutionOptions by remember { mutableStateOf(listOf("AUTO")) }
     var selectedResolution by remember { mutableStateOf("AUTO") }
@@ -505,6 +521,7 @@ private fun DelusionsApp() {
                     cameraState = cameraState,
                     selectedCameraId = selectedLens?.cameraId,
                     selectedPhysicalCameraId = selectedLens?.physicalCameraId,
+                    isFrontCamera = selectedLens?.facing == CameraCharacteristics.LENS_FACING_FRONT,
                     selectedResolution = selectedResolution,
                     availableResolutionSizes = availableResolutionSizes,
                     showGrid = showGrid,
