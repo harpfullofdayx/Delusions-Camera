@@ -12,8 +12,8 @@ android {
         applicationId = "com.delusions.camera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 78
-        versionName = "0.25.6"
+        versionCode = 79
+        versionName = "0.25.7"
 
         // Experimental distribution: ship only ARM64; CI also records the resolved runtime dependency tree.
         ndk {
@@ -72,6 +72,7 @@ dependencies {
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.camera:camera-video:$camerax")
     implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("com.google.mlkit:face-mesh-detection:16.0.0-beta1")
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
