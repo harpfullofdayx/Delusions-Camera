@@ -66,7 +66,7 @@ object SegmentationPhotoProcessor {
                     softMask[y1 * mask.width + x1] * fx
                 val confidence = top * (1f - fy) + bottom * fy
                 val selected = if (target == SegmentationTarget.PERSON) confidence else 1f - confidence
-                val amount = smoothstep(0.08f, 0.92f, selected)
+                val amount = smoothstep(0.04f, 0.96f, selected)
 
                 if (amount <= 0f) processedRow[x] = originalRow[x]
                 else if (amount < 1f) {

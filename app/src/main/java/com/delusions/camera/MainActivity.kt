@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.role
 import android.Manifest
 import android.content.ContentValues
 import android.graphics.Bitmap
-import android.graphics.Typeface
 import android.content.Context
 import android.media.MediaActionSound
 import android.hardware.camera2.CameraCharacteristics
@@ -252,7 +251,6 @@ private fun DelusionsApp() {
     var profileName by remember { mutableStateOf("") }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
     var videoMode by remember { mutableStateOf(false) }
-    var mlKitStreaming by remember { mutableStateOf(false) }
     val video = remember { VideoRecorderController() }
     val audioPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(context, "Video will be recorded without sound", Toast.LENGTH_LONG).show()
@@ -304,10 +302,6 @@ private fun DelusionsApp() {
     var photoFormat by remember { mutableStateOf((prefs.getString("photo_format", "JPEG") ?: "JPEG").let { if (it == "HEIF" && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) "JPEG" else it }) }
     var timerSeconds by remember { mutableIntStateOf(prefs.getInt("timer_seconds", 0).coerceIn(0, 10)) }
     var shutterSoundEnabled by remember { mutableStateOf(prefs.getBoolean("shutter_sound", true)) }
-    var signatureFrameEnabled by remember { mutableStateOf(prefs.getBoolean("signature_frame_enabled", true)) }
-    var signatureFrameColor by remember { mutableStateOf(prefs.getString("signature_frame_color", "WHITE") ?: "WHITE") }
-    var signatureText by remember { mutableStateOf(prefs.getString("signature_text", "Made with Delusions®") ?: "Made with Delusions®") }
-    var signatureFont by remember { mutableStateOf(prefs.getString("signature_font", "CURSIVE") ?: "CURSIVE") }
     var captureFeedback by remember { mutableStateOf(false) }
     val shutterSound = remember { MediaActionSound().apply { load(MediaActionSound.SHUTTER_CLICK) } }
     DisposableEffect(shutterSound) { onDispose { shutterSound.release() } }
@@ -426,14 +420,6 @@ private fun DelusionsApp() {
                 },
                 timerSeconds = timerSeconds,
                 shutterSoundEnabled = shutterSoundEnabled,
-                signatureFrameEnabled = signatureFrameEnabled,
-                signatureFrameColor = signatureFrameColor,
-                signatureText = signatureText,
-                signatureFont = signatureFont,
-                onSignatureFontChange = { signatureFont = it; prefs.edit().putString("signature_font", it).apply() },
-                onSignatureFrameEnabledChange = { signatureFrameEnabled = it; prefs.edit().putBoolean("signature_frame_enabled", it).apply() },
-                onSignatureFrameColorChange = { signatureFrameColor = it; prefs.edit().putString("signature_frame_color", it).apply() },
-                onSignatureTextChange = { signatureText = it; prefs.edit().putString("signature_text", it).apply() },
                 onShutterSoundChange = { shutterSoundEnabled = it; prefs.edit().putBoolean("shutter_sound", it).apply() },
                 onJpegQualityChange = { jpegQuality = it; prefs.edit().putInt("jpeg_quality", it).apply() },
                 onTimerChange = { timerSeconds = it; prefs.edit().putInt("timer_seconds", it).apply() },
@@ -448,8 +434,7 @@ private fun DelusionsApp() {
                     showGrid = false; gridOpacity = 0.45f; gridColor = CameraTokens.Palette.primary.toArgb(); showCrosshair = false; showHorizon = false
                     noExif = false; metadataDateTime = true; metadataCamera = true; metadataLocation = true; metadataAdditional = true
                     jpegQuality = 95; photoFormat = "JPEG"; timerSeconds = 0; shutterSoundEnabled = true
-                    signatureFrameEnabled = true; signatureFrameColor = "WHITE"; signatureText = "Made with Delusions®"; signatureFont = "CURSIVE"
-                    prefs.edit().remove("signature_frame_enabled").remove("signature_frame_color").remove("signature_text").remove("signature_font").remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
+                    prefs.edit().remove("show_grid").remove("grid_opacity").remove("grid_color").remove("show_crosshair").remove("show_horizon").remove("no_exif").remove("metadata_datetime").remove("metadata_camera").remove("metadata_location").remove("metadata_additional").remove("jpeg_quality").remove("photo_format").remove("timer_seconds").remove("shutter_sound").apply()
                 },
                 onBack = { showSettings = false }
             )
@@ -462,9 +447,8 @@ private fun DelusionsApp() {
             val panelOpen = showColorMixer || showLooks || showImageControls || showProfiles
             Column(
             Modifier.widthIn(max = if (wideScreen) CameraTokens.Control.viewfinderMaxWidth else CameraTokens.Control.viewfinderMaxWidth).fillMaxSize().align(Alignment.Center)
-                .background(Bg).padding(horizontal = if (wideScreen) CameraTokens.Space.xl else CameraTokens.Space.sm)
-                .padding(top = if (compactHeight) CameraTokens.Space.zero else CameraTokens.Space.xs),
-            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+                .background(Bg).padding(horizontal = if (wideScreen) CameraTokens.Space.xl else CameraTokens.Space.sm, vertical = if (compactHeight) CameraTokens.Space.xs else CameraTokens.Space.sm),
+            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
         ) {
             // REVAMP 2.0: compact brand rail keeps the viewfinder visually dominant.
             Row(
@@ -523,8 +507,14 @@ private fun DelusionsApp() {
                     onPreviewSizeChanged = { width, height -> previewReferenceWidth = width; previewReferenceHeight = height },
                     onResolutionApplied = { actualCaptureResolution = it },
                     videoMode = videoMode,
+                    onVideoModeChange = { enabled ->
+                        videoMode = enabled
+                        if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
                     video = video,
-                    mlKitStreaming = mlKitStreaming,
+                    modeLocked = video.isRecording || captureInProgress,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             } else {
@@ -578,23 +568,9 @@ private fun DelusionsApp() {
                     },
                     falseColorEnabled = monitorState.falseColor,
                     falseColorSupported = PreviewEffects.isSupported,
-                    onFalseColorToggle = { monitorState.falseColor = !monitorState.falseColor },
-                    videoMode = videoMode,
-                    modeLocked = video.isRecording || captureInProgress,
-                    onVideoModeToggle = {
-                        videoMode = !videoMode
-                        if (videoMode && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    }
+                    onFalseColorToggle = { monitorState.falseColor = !monitorState.falseColor }
                 ) {
-                    val shutterShape = if (videoMode && video.isRecording) RoundedCornerShape(8.dp) else CircleShape
-                    Box(
-                        Modifier.size(if (veryCompactHeight || compactHeight) CameraTokens.Control.compactShutterDiameter else CameraTokens.Control.shutterDiameter)
-                            .border(2.dp, CameraTokens.Palette.primary, shutterShape)
-                            .padding(CameraTokens.Space.sm)
-                            .background(Red, shutterShape)
-                    ) {
+                    Box(Modifier.size(if (veryCompactHeight || compactHeight) CameraTokens.Control.compactShutterDiameter else CameraTokens.Control.shutterDiameter).border(2.dp, CameraTokens.Palette.primary, CircleShape).padding(CameraTokens.Space.sm).background(Red, CircleShape)) {
                         Surface(
                             onClick = captureClick@{
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -633,10 +609,6 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
-                                                    signatureFrameEnabled = signatureFrameEnabled,
-                                                    signatureFrameColor = signatureFrameColor,
-                                                    signatureText = signatureText,
-                                                    signatureFont = signatureFont,
                                                     outputFormat = Bitmap.CompressFormat.PNG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -653,9 +625,6 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
-                                                    signatureFrameEnabled = signatureFrameEnabled,
-                                                    signatureFrameColor = signatureFrameColor,
-                                                    signatureText = signatureText,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     outputHeif = true,
                                                     metadataOptions = metadataOptions,
@@ -664,7 +633,7 @@ private fun DelusionsApp() {
                                                     onStatus = reportCaptureStatus,
                                                     onProgress = { stage, value -> if (captureInProgress) { processingStage = stage; processingProgress = value } }
                                                 )
-                                            } else if (look == Look.NONE && adjustments.isDefault && segmentationTarget == SegmentationTarget.NONE && !noExif && metadataOptions.isFull && !signatureFrameEnabled) {
+                                            } else if (look == Look.NONE && adjustments.isDefault && segmentationTarget == SegmentationTarget.NONE && !noExif && metadataOptions.isFull) {
                                                 takePlainPhoto(context, readyCapture, cameraState, noExif, reportCaptureStatus) { stage, value -> processingStage = stage; processingProgress = value }
                                             } else {
                                                 LookPhotoSaver.capture(
@@ -675,9 +644,6 @@ private fun DelusionsApp() {
                                                     jpegQuality = jpegQuality,
                                                     adjustments = adjustments,
                                                     segmentationTarget = segmentationTarget,
-                                                    signatureFrameEnabled = signatureFrameEnabled,
-                                                    signatureFrameColor = signatureFrameColor,
-                                                    signatureText = signatureText,
                                                     outputFormat = Bitmap.CompressFormat.JPEG,
                                                     metadataOptions = metadataOptions,
                                                     previewWidth = previewReferenceWidth,
@@ -696,7 +662,7 @@ private fun DelusionsApp() {
                                     }
                                 }
                             },
-                            color = Color.Transparent, modifier = Modifier.fillMaxSize(), shape = shutterShape
+                            color = Color.Transparent, modifier = Modifier.fillMaxSize(), shape = CircleShape
                         ) {}
                     }
                 }
@@ -734,7 +700,7 @@ private fun DelusionsApp() {
                             },
                             onBack = { showLooks = false }
                         )
-                        showImageControls -> ImageControlScreen(value = adjustments, onChange = { adjustments = it }, onReset = { adjustments = ImageAdjustments.DEFAULT }, segmentationTarget = segmentationTarget, onSegmentationTargetChange = { segmentationTarget = it }, mlKitStreaming = mlKitStreaming, onMlKitStreamingChange = { mlKitStreaming = it }, onBack = { showImageControls = false })
+                        showImageControls -> ImageControlScreen(value = adjustments, onChange = { adjustments = it }, onReset = { adjustments = ImageAdjustments.DEFAULT }, onBack = { showImageControls = false })
                         showProfiles -> ProfilesScreen(
                             profiles = profiles,
                             onExport = { exportProfilesLauncher.launch("DELUSIONS_PROFILES.json") },
@@ -947,23 +913,6 @@ private fun resolutionSizeForMode(option: String, sizes: List<String>): Size? {
 }
 
 
-private fun signatureFontFamily(key: String): FontFamily {
-    val (family, style) = when (key) {
-        "SERIF" -> "serif" to Typeface.NORMAL
-        "EDITORIAL" -> "serif" to Typeface.BOLD_ITALIC
-        "SANS" -> "sans-serif" to Typeface.NORMAL
-        "CONDENSED" -> "sans-serif-condensed" to Typeface.NORMAL
-        "TYPEWRITER" -> "serif-monospace" to Typeface.NORMAL
-        "CURSIVE" -> "cursive" to Typeface.NORMAL
-        "HAND" -> "casual" to Typeface.NORMAL
-        "GOTHIC" -> "fantasy" to Typeface.NORMAL
-        "CASUAL" -> "sans-serif-black" to Typeface.NORMAL
-        "MONO" -> "monospace" to Typeface.NORMAL
-        else -> "cursive" to Typeface.NORMAL
-    }
-    return FontFamily(Typeface.create(family, style))
-}
-
 @Composable
 private fun SettingsScreen(
     showGrid: Boolean,
@@ -988,14 +937,6 @@ private fun SettingsScreen(
     onResolutionChange: (String) -> Unit,
     timerSeconds: Int,
     shutterSoundEnabled: Boolean,
-    signatureFrameEnabled: Boolean,
-    signatureFrameColor: String,
-    signatureText: String,
-    signatureFont: String,
-    onSignatureFontChange: (String) -> Unit,
-    onSignatureFrameEnabledChange: (Boolean) -> Unit,
-    onSignatureFrameColorChange: (String) -> Unit,
-    onSignatureTextChange: (String) -> Unit,
     onShutterSoundChange: (Boolean) -> Unit,
     onJpegQualityChange: (Int) -> Unit,
     onTimerChange: (Int) -> Unit,
@@ -1023,22 +964,6 @@ private fun SettingsScreen(
                 Text("DELUSIONS  /  DEVICE CONFIGURATION", color = Muted, fontSize = CameraTokens.Type.telemetry, letterSpacing = CameraTokens.Type.telemetryTracking)
             }
             OpticalTextButton(onClick = onBack) { Text("DONE", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry) }
-        }
-
-        Column(
-            Modifier.fillMaxWidth()
-                .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.preview))
-                .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.preview))
-                .padding(CameraTokens.Space.lg),
-            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
-        ) {
-            Text("THE DARKROOM", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
-            Text("Make every frame\nyours.", color = CameraTokens.Palette.primary, fontSize = 27.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold)
-            Text("Capture, output and signature controls in one place.", color = Muted, fontSize = CameraTokens.Type.telemetry)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ACTIVE LOOK", color = Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
-                Text(currentLook.label.uppercase(), color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
-            }
         }
 
         SettingsSectionTitle("CAPTURE & OUTPUT")
@@ -1126,74 +1051,6 @@ private fun SettingsScreen(
                 listOf(0, 3, 5, 10).forEach { seconds ->
                     MonoChoiceChip(label = if (seconds == 0) "OFF" else "${seconds}s", selected = timerSeconds == seconds, onClick = { onTimerChange(seconds) })
                 }
-            }
-        }
-
-        SettingsSectionTitle("SIGNATURE FRAME")
-        SettingToggle("SIGNATURE FRAME", "Add a Delusions instant-photo border to exported photos", signatureFrameEnabled, onSignatureFrameEnabledChange)
-        if (signatureFrameEnabled) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
-                    .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
-                    .padding(CameraTokens.Space.md),
-                verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)
-            ) {
-                Text("FRAME FINISH", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.sm)) {
-                    listOf("WHITE", "BLACK").forEach { finish ->
-                        val selected = signatureFrameColor == finish
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(CameraTokens.Radius.panel))
-                                .background(if (selected) CameraTokens.Palette.surfaceRaised else Color.Transparent)
-                                .border(if (selected) 1.dp else 0.5.dp, if (selected) CameraTokens.Palette.primary else Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
-                                .clickable { onSignatureFrameColorChange(finish) }
-                                .padding(CameraTokens.Space.sm),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(78.dp).background(if (finish == "WHITE") Color(0xFFEDEBE6) else Color(0xFF090909), RoundedCornerShape(2.dp)).padding(7.dp)) {
-                                Box(Modifier.fillMaxSize().background(Color(0xFF777777)))
-                                Text("PHOTO", Modifier.align(Alignment.BottomCenter), color = if (finish == "WHITE") Color.Black else Color.White, fontSize = 8.sp, fontFamily = FontFamily.Monospace)
-                            }
-                            Text(if (finish == "WHITE") "CLASSIC / WHITE" else "DARKROOM / BLACK", color = if (selected) CameraTokens.Palette.primary else Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
-                        }
-                    }
-                }
-                Text("AUTHOR SIGNATURE", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
-                OutlinedTextField(
-                    value = signatureText,
-                    onValueChange = { onSignatureTextChange(it.take(32)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    textStyle = TextStyle(fontFamily = signatureFontFamily(signatureFont), fontSize = 22.sp, color = CameraTokens.Palette.primary),
-                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = CameraTokens.Palette.primary,
-                        unfocusedBorderColor = Hairline,
-                        cursorColor = CameraTokens.Palette.primary
-                    )
-                )
-                Text("TYPEFACE", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, letterSpacing = CameraTokens.Type.telemetryTracking)
-                val signatureFonts = listOf("SERIF" to "CLASSIC SERIF", "EDITORIAL" to "EDITORIAL", "SANS" to "MODERN SANS", "CONDENSED" to "CONDENSED", "TYPEWRITER" to "TYPEWRITER", "CURSIVE" to "CURSIVE", "HAND" to "HANDWRITTEN", "GOTHIC" to "BLACKLETTER", "CASUAL" to "CASUAL", "MONO" to "MONOSPACE")
-                Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-                    signatureFonts.chunked(2).forEach { pair ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-                            pair.forEach { (key, label) ->
-                                val selected = signatureFont == key
-                                Column(Modifier.weight(1f).clip(RoundedCornerShape(CameraTokens.Radius.panel))
-                                    .background(if (selected) CameraTokens.Palette.surfaceRaised else Color.Transparent)
-                                    .border(1.dp, if (selected) CameraTokens.Palette.primary else Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
-                                    .clickable { onSignatureFontChange(key) }.padding(CameraTokens.Space.sm),
-                                    verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
-                                    Text("Made with Delusions®", fontFamily = signatureFontFamily(key), fontSize = 17.sp,
-                                        color = CameraTokens.Palette.primary, maxLines = 1)
-                                    Text(label, color = if (selected) CameraTokens.Palette.primary else Muted,
-                                        fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
-                                }
-                            }
-                        }
-                    }
-                }
-                Text("The selected style is applied to exported frames.", color = Muted, fontSize = CameraTokens.Type.telemetry)
             }
         }
 
@@ -1390,9 +1247,9 @@ private fun DebugConsoleScreen(onBack: () -> Unit) {
 @Composable
 private fun SettingsSectionTitle(title: String) {
     Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-        Spacer(Modifier.height(CameraTokens.Space.md))
-        Text(title.uppercase(), color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, fontWeight = FontWeight.SemiBold, fontFamily = FontFamily.Monospace, letterSpacing = 1.8.sp)
-        Divider(color = Hairline, thickness = 1.dp)
+        Spacer(Modifier.height(CameraTokens.Space.xs))
+        Text(title, color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.SemiBold, letterSpacing = CameraTokens.Type.sectionTracking)
+        Divider(color = Hairline)
     }
 }
 
@@ -1448,16 +1305,10 @@ private fun SettingToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(CameraTokens.Palette.surface, RoundedCornerShape(CameraTokens.Radius.panel))
-            .border(1.dp, Hairline, RoundedCornerShape(CameraTokens.Radius.panel))
-            .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm),
-        horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.md),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
-            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section, fontWeight = FontWeight.Medium)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.section)
             Text(description, color = Muted, fontSize = CameraTokens.Type.telemetry)
         }
         OpticalToggle(checked = checked, onCheckedChange = onCheckedChange)
@@ -1470,10 +1321,6 @@ private fun ImageControlScreen(
     value: ImageAdjustments,
     onChange: (ImageAdjustments) -> Unit,
     onReset: () -> Unit,
-    segmentationTarget: SegmentationTarget,
-    onSegmentationTargetChange: (SegmentationTarget) -> Unit,
-    mlKitStreaming: Boolean,
-    onMlKitStreamingChange: (Boolean) -> Unit,
     onBack: () -> Unit
  ) {
     val haptics = LocalHapticFeedback.current
@@ -1547,32 +1394,6 @@ private fun ImageControlScreen(
                 })
             }
         )
-        Divider(color = Hairline)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs)) {
-                Text("ML KIT · LIVE SEGMENTATION", color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontWeight = FontWeight.SemiBold)
-                Text(if (mlKitStreaming) "STREAMING ENABLED" else "STREAMING PAUSED", color = Muted, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace)
-            }
-            Switch(checked = mlKitStreaming, onCheckedChange = onMlKitStreamingChange)
-        }
-        Text("CAPTURE REGION", color = Muted, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)) {
-            listOf(SegmentationTarget.NONE, SegmentationTarget.PERSON, SegmentationTarget.BACKGROUND).forEach { target ->
-                val active = segmentationTarget == target
-                Surface(
-                    onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); onSegmentationTargetChange(target) },
-                    modifier = Modifier.weight(1f).heightIn(min = CameraTokens.Control.minimumTouchTarget),
-                    color = if (active) Accent else Chip,
-                    contentColor = if (active) OnAccent else Muted,
-                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, if (active) Accent else Hairline)
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = CameraTokens.Space.xs, vertical = CameraTokens.Space.sm)) {
-                        Text(when (target) { SegmentationTarget.NONE -> "OFF"; SegmentationTarget.PERSON -> "PERSON"; SegmentationTarget.BACKGROUND -> "BG" }, fontSize = CameraTokens.Type.micro, fontFamily = FontFamily.Monospace, maxLines = 1)
-                    }
-                }
-            }
-        }
     }
 }
 

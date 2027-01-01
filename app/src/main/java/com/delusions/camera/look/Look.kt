@@ -35,9 +35,14 @@ enum class Look(val label: String) {
     }
 
     companion object {
-        // Historical identifiers are preserved and all recovered looks are active again.
-        val retiredLooks = emptySet<Look>()
-        val catalogLooks: List<Look> = values().toList()
+        // Retired looks remain in the enum so old profiles and backups still deserialize.
+        val retiredLooks = setOf(
+            LUCID, REDSHIFT, AFTERIMAGE, CHROMA, GHOSTING, PRISM, DISSOCIATE, COTARD,
+            LIQUID_CHROME, BLOOM, HAZE, NIGHT_BLOOM, SCANLINES, HALO,
+            PIXEL_SOUL, ECHO_MAP, SOFT_FOCUS, TRIPWIRE, SOLARIS,
+            ACID_VISION, VAPOR, PAPER_MOON
+        )
+        val catalogLooks: List<Look> = values().filterNot { it in retiredLooks }
     }
 
     val category: LookCategory

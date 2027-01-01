@@ -36,8 +36,7 @@ object LookPhotoSaver {
         onProgress?.invoke(stage, value.coerceIn(0f, 1f))
     }
 
-    fun capture(context: Context, imageCapture: ImageCapture, look: Look, noExif: Boolean = false, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, outputHeif: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, previewWidth: Int = 0, previewHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, signatureFrameEnabled: Boolean = false, signatureFrameColor: String = "WHITE", signatureText: String = "Made with Delusions®",
-        signatureFont: String = "CURSIVE", onStatus: (String) -> Unit, onProgress: ((String, Float) -> Unit)? = null) {
+    fun capture(context: Context, imageCapture: ImageCapture, look: Look, noExif: Boolean = false, jpegQuality: Int = 95, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG, outputHeif: Boolean = false, metadataOptions: MetadataOptions = MetadataOptions.FULL, previewWidth: Int = 0, previewHeight: Int = 0, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, onStatus: (String) -> Unit, onProgress: ((String, Float) -> Unit)? = null) {
         val appContext = context.applicationContext
         val mainExecutor = ContextCompat.getMainExecutor(appContext)
         val safeProgress: ((String, Float) -> Unit)? = onProgress?.let { callback -> { stage, value -> mainExecutor.execute { callback(stage, value) } } }
@@ -59,7 +58,7 @@ object LookPhotoSaver {
                 onStatus(if (outputFormat == Bitmap.CompressFormat.PNG) "ENCODING PNG…" else "APPLYING ${look.label}…")
                 worker.execute {
                     DebugLog.perf("QUEUE", "Capture processing worker wait=${(System.nanoTime() - queuedAt) / 1_000_000}ms · LOOK=${look.name}")
-                    val outcome = process(appContext, source, look, noExif, jpegQuality, adjustments, outputFormat, outputHeif, metadataOptions, previewWidth, previewHeight, segmentationTarget, signatureFrameEnabled, signatureFrameColor, signatureText, signatureFont, safeProgress)
+                    val outcome = process(appContext, source, look, noExif, jpegQuality, adjustments, outputFormat, outputHeif, metadataOptions, previewWidth, previewHeight, segmentationTarget, safeProgress)
                     if (outcome != Outcome.FAILED) source.delete()
                     mainExecutor.execute {
                         when (outcome) {
@@ -105,9 +104,6 @@ object LookPhotoSaver {
         outputFormat: Bitmap.CompressFormat = Bitmap.CompressFormat.JPEG,
         outputHeif: Boolean = false,
         metadataOptions: MetadataOptions = MetadataOptions.FULL,
-        signatureFrameEnabled: Boolean = false,
-        signatureFrameColor: String = "WHITE",
-        signatureText: String = "Made with Delusions®",
         onStatus: (String) -> Unit
     ) {
         val appContext = context.applicationContext
@@ -118,10 +114,7 @@ object LookPhotoSaver {
             DebugLog.perf("QUEUE", "Camera2 processing worker wait=${(System.nanoTime() - queuedAt) / 1_000_000}ms · LOOK=${look.name}")
             val outcome = process(
                 appContext, source, look, noExif, jpegQuality,
-                adjustments, outputFormat, outputHeif, metadataOptions,
-                signatureFrameEnabled = signatureFrameEnabled,
-                signatureFrameColor = signatureFrameColor,
-                signatureText = signatureText
+                adjustments, outputFormat, outputHeif, metadataOptions
             )
             if (outcome != Outcome.FAILED) source.delete()
             mainExecutor.execute {
@@ -148,10 +141,6 @@ object LookPhotoSaver {
         adjustments: ImageAdjustments, outputFormat: Bitmap.CompressFormat, outputHeif: Boolean, metadataOptions: MetadataOptions,
         previewWidth: Int = 0, previewHeight: Int = 0,
         segmentationTarget: SegmentationTarget = SegmentationTarget.NONE,
-        signatureFrameEnabled: Boolean = false,
-        signatureFrameColor: String = "WHITE",
-        signatureText: String = "Made with Delusions®",
-        signatureFont: String = "CURSIVE",
         onProgress: ((String, Float) -> Unit)? = null
     ): Outcome {
         var processed: File? = null
@@ -166,15 +155,11 @@ object LookPhotoSaver {
             val applied = LookPhotoProcessor.apply(
                 source, out, look, preserveExif = !noExif, jpegQuality = jpegQuality,
                 adjustments = adjustments, outputFormat = intermediateFormat,
-                forceEncode = outputFormat == Bitmap.CompressFormat.PNG || outputHeif || !metadataOptions.isFull || noExif || signatureFrameEnabled,
+                forceEncode = outputFormat == Bitmap.CompressFormat.PNG || outputHeif || !metadataOptions.isFull || noExif,
                 metadataOptions = metadataOptions,
                 referenceWidth = previewWidth,
                 referenceHeight = previewHeight,
                 segmentationTarget = segmentationTarget,
-                signatureFrameEnabled = signatureFrameEnabled,
-                signatureFrameColor = signatureFrameColor,
-                signatureText = signatureText,
-            signatureFont = signatureFont,
                 onProgress = { stage, value ->
                     val weighted = when (stage) {
                         "DECODING" -> value * 0.12f

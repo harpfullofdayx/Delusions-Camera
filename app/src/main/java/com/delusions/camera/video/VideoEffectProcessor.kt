@@ -22,7 +22,6 @@ import com.delusions.camera.segmentation.SegmentationTarget
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executor
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Applies the live Look / adjustments / ML Kit region to the VideoCapture stream only.
@@ -51,15 +50,12 @@ class VideoEffectProcessor : SurfaceProcessor {
         val sharpness: Float,
         val target: SegmentationTarget,
         val referenceWidth: Int,
-        val referenceHeight: Int
+        val referenceHeight: Int,
+        val mirrorMask: Boolean
     )
 
-    private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0)
+    private var settings = Settings(null, 0f, SegmentationTarget.NONE, 0, 0, false)
     private var mask: Bitmap? = null
-    private var maskSensorToAnalysis: Matrix? = null
-    private data class PendingMask(val bitmap: Bitmap?, val sensorTransform: Matrix?)
-    // Producers overwrite this slot; the render thread consumes only the newest mask.
-    private val pendingMask = AtomicReference<PendingMask?>(null)
     private var dirty = true
     private var renderEffect: RenderEffect? = null
 
@@ -68,23 +64,22 @@ class VideoEffectProcessor : SurfaceProcessor {
         adjustments: ImageAdjustments,
         target: SegmentationTarget,
         referenceWidth: Int,
-        referenceHeight: Int
+        referenceHeight: Int,
+        mirrorMask: Boolean
     ) {
         val active = look != Look.NONE || !adjustments.isDefault || target != SegmentationTarget.NONE
         val source = if (active) {
             PreviewShaders.build(look, false, adjustments, target != SegmentationTarget.NONE)
         } else null
         handler.post {
-            settings = Settings(source, adjustments.sharpness, target, referenceWidth, referenceHeight)
+            settings = Settings(source, adjustments.sharpness, target, referenceWidth, referenceHeight, mirrorMask)
             dirty = true
         }
     }
 
-    /** Raw ImageAnalysis-space mask plus its sensor transform, independent of preview aspect ratio. */
-    fun setMask(value: Bitmap?, sensorToAnalysis: Matrix?) {
-        // Do not enqueue one handler task per inference result. If rendering falls behind,
-        // queued tasks would replay stale masks and make the subject appear to lag.
-        pendingMask.set(PendingMask(value, sensorToAnalysis?.let(::Matrix)))
+    /** Preview-space mask. The bitmap must never be recycled by the publisher. */
+    fun setMask(value: Bitmap?) {
+        handler.post { mask = value; dirty = true }
     }
 
     // ---- EGL ----
@@ -267,13 +262,6 @@ class VideoEffectProcessor : SurfaceProcessor {
                 it.fence.awaitForever()
                 val buffer = it.hardwareBuffer ?: return
                 try {
-                    // Consume only the most recent completed segmentation result for this
-                    // output frame. Intermediate masks are intentionally dropped.
-                    pendingMask.getAndSet(null)?.let { latest ->
-                        mask = latest.bitmap
-                        maskSensorToAnalysis = latest.sensorTransform
-                        dirty = true
-                    }
                     val bitmap = Bitmap.wrapHardwareBuffer(buffer, ColorSpace.get(ColorSpace.Named.SRGB)) ?: return
                     if (dirty) rebuildEffect(out)
                     out.node.setRenderEffect(renderEffect)
@@ -296,10 +284,8 @@ class VideoEffectProcessor : SurfaceProcessor {
         val current = settings
         val source = current.source ?: return
         val currentMask = mask
-        val sensorToAnalysis = maskSensorToAnalysis
-        // A region was requested but no registered mask is ready: keep the clean frame.
-        if (current.target != SegmentationTarget.NONE &&
-            (currentMask == null || sensorToAnalysis == null)) return
+        // A region was requested but there is no mask yet: record the clean frame, not a full-frame effect.
+        if (current.target != SegmentationTarget.NONE && currentMask == null) return
 
         val scale = if (current.referenceWidth > 0 && current.referenceHeight > 0) {
             (minOf(out.width, out.height).toFloat() / minOf(current.referenceWidth, current.referenceHeight))
@@ -312,36 +298,17 @@ class VideoEffectProcessor : SurfaceProcessor {
         shader.setFloatUniform("resolution", virtualWidth, virtualHeight)
         shader.setFloatUniform("spatialScale", scale)
         if (source.contains("uniform float intensity;")) shader.setFloatUniform("intensity", 1f)
-        if (current.target != SegmentationTarget.NONE && currentMask != null &&
-            sensorToAnalysis != null) {
-            // The mask is already rasterized in raw ImageAnalysis buffer coordinates.
-            // Map it directly through CameraX's sensor transforms into the actual
-            // VIDEO_CAPTURE output. This avoids stretching a portrait PreviewView bitmap
-            // into a landscape recording surface.
-            val sensorToEffect = out.owner.getSensorToBufferTransform()
-            val analysisToEffect = Matrix()
-            if (!sensorToAnalysis.invert(analysisToEffect)) return
-            analysisToEffect.postConcat(sensorToEffect)
-
-            // RuntimeShader samples maskImage in virtual output coordinates.
-            val physicalToVirtual = Matrix().apply { setScale(1f / scale, 1f / scale) }
-            val analysisToVirtual = Matrix().apply {
-                setConcat(physicalToVirtual, analysisToEffect)
-            }
-            // ML Kit's video analysis orientation is quarter-turned relative to the
-            // landscape VideoCapture surface on this path. Rotate the mapped mask
-            // clockwise around the output centre so the person mask occupies the
-            // same upright region as the photo-mode result instead of being displaced
-            // toward the right edge of the recording.
-            val videoOrientationCorrection = Matrix().apply {
-                setRotate(90f, virtualWidth * 0.5f, virtualHeight * 0.5f)
-            }
-            val maskToVirtual = Matrix().apply {
-                setConcat(videoOrientationCorrection, analysisToVirtual)
-            }
-            // Shader local matrices describe the bitmap's local-to-canvas transform.
+        if (current.target != SegmentationTarget.NONE && currentMask != null) {
+            // The shader samples the mask in virtual (preview) coordinates.
             val maskShader = BitmapShader(currentMask, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            maskShader.setLocalMatrix(maskToVirtual)
+            maskShader.setLocalMatrix(Matrix().apply {
+                setScale(virtualWidth / currentMask.width, virtualHeight / currentMask.height)
+                // Front preview is mirrored, the recorded file (like photos) is not.
+                if (current.mirrorMask) {
+                    postScale(-1f, 1f)
+                    postTranslate(virtualWidth, 0f)
+                }
+            })
             shader.setInputShader("maskImage", maskShader)
             shader.setFloatUniform("maskInvert", if (current.target == SegmentationTarget.BACKGROUND) 1f else 0f)
         }

@@ -1,0 +1,152 @@
+name: Build DELUSIONS pre-release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - refactor/look-modules
+      - delusions_design_revamp_experimental
+      - ML-Tweaks-Testing
+
+jobs:
+  assemble-debug:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout SHA-256 repository without persisting credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraheader
+          AUTH_HEADER="$(printf 'x-access-token:%s' "${GH_TOKEN}" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH_HEADER}"
+          unset AUTH_HEADER
+          git fetch --no-tags origin "${GITHUB_SHA}"
+          unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GH_TOKEN
+          git checkout --detach FETCH_HEAD
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Capture debug runtime dependency tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          {
+            echo "=== debugRuntimeClasspath ==="
+            gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath
+            echo
+            echo "=== ML Kit segmentation dependency insight ==="
+            gradle --no-daemon :app:dependencyInsight --dependency segmentation-selfie --configuration debugRuntimeClasspath
+            echo
+            echo "=== MediaPipe dependency insight ==="
+            gradle --no-daemon :app:dependencyInsight --dependency mediapipe --configuration debugRuntimeClasspath
+          } > release/debugRuntimeClasspath.txt
+
+      - name: Prepare persistent DELUSIONS signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DELUSIONS_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DELUSIONS_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DELUSIONS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DELUSIONS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret for persistent DELUSIONS signing: $name"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/delusions-signing.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          {
+            echo "DELUSIONS_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "DELUSIONS_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "DELUSIONS_KEY_ALIAS=$KEY_ALIAS"
+            echo "DELUSIONS_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
+
+      - name: Inspect APK payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > release/apk-contents.txt
+          import collections, zipfile
+          path = "app/build/outputs/apk/debug/app-debug.apk"
+          with zipfile.ZipFile(path) as apk:
+              entries = [e for e in apk.infolist() if not e.is_dir()]
+          print(f"APK entries: {len(entries)}")
+          print(f"APK file size: {__import__('os').path.getsize(path):,} bytes")
+          abi_totals = collections.defaultdict(int)
+          for entry in entries:
+              parts = entry.filename.split("/")
+              if len(parts) >= 3 and parts[0] == "lib":
+                  abi_totals[parts[1]] += entry.file_size
+          print("\\nNative libraries by ABI (uncompressed):")
+          for abi, size in sorted(abi_totals.items()):
+              print(f"{abi}: {size:,} bytes ({size / 1_000_000:.2f} MB)")
+          print("\\nLargest APK entries:")
+          for entry in sorted(entries, key=lambda e: e.file_size, reverse=True)[:30]:
+              print(f"{entry.file_size:>12,}  {entry.filename}")
+          PY
+          cat release/apk-contents.txt
+
+      - name: Prepare release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          cp app/build/outputs/apk/debug/app-debug.apk "release/DELUSIONS_DesignRevamp_Experimental_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
+          test -s "release/DELUSIONS_DesignRevamp_Experimental_v0.25.4_Build${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Upload APK for isolated release job
+        uses: actions/upload-artifact@v4
+        with:
+          name: delusions-debug-apk
+          path: release/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-prerelease:
+    needs: assemble-debug
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: delusions-debug-apk
+          path: release
+
+      - name: Publish GitHub pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: design-revamp-v0.25.4-b${{ github.run_number }}
+          name: DELUSIONS Design Revamp Experimental · v0.25.4 · Build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          draft: false
+          generate_release_notes: true
+          files: release/*.apk

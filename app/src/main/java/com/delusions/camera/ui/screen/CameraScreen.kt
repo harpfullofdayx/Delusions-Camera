@@ -30,7 +30,6 @@ import android.hardware.camera2.CameraManager
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
-import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.util.Size
@@ -145,7 +144,6 @@ import com.delusions.camera.state.FlashSetting
 import com.delusions.camera.state.LookState
 import com.delusions.camera.state.MonitorState
 import com.delusions.camera.segmentation.SelfieSegmentationEngine
-import com.delusions.camera.segmentation.PreviewMaskFrame
 import com.delusions.camera.segmentation.SegmentationTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -220,8 +218,9 @@ fun CameraScreen(
     onPreviewSizeChanged: (Int, Int) -> Unit,
     onResolutionApplied: (String) -> Unit,
     videoMode: Boolean,
+    onVideoModeChange: (Boolean) -> Unit,
     video: VideoRecorderController,
-    mlKitStreaming: Boolean,
+    modeLocked: Boolean,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -237,34 +236,28 @@ fun CameraScreen(
     var boundImageAnalysis by remember { mutableStateOf<ImageAnalysis?>(null) }
     var boundVideoCapture by remember { mutableStateOf<VideoCapture<Recorder>?>(null) }
     val videoProcessor = remember { if (Build.VERSION.SDK_INT >= 33) VideoEffectProcessor() else null }
-    val mlKitMainHandler = remember { Handler(Looper.getMainLooper()) }
+    var mlKitPanelOpen by remember { mutableStateOf(false) }
+    var mlKitStreaming by remember { mutableStateOf(false) }
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
-            onMask = { frame, inferenceMs, totalMs ->
-                // Feed the video compositor directly. Routing every mask through Compose
-                // state and a LaunchedEffect adds a scheduling hop to an already-latent stream.
-                videoProcessor?.setMask(frame.analysisBitmap, frame.sensorToAnalysis)
-                mlKitMainHandler.post {
-                    mlKitOverlayBitmap = frame.bitmap
-                    mlKitLatencyMs = totalMs
-                    mlKitStatus = "STREAMING · ML ${inferenceMs} MS · PIPE ${totalMs} MS"
-                }
+            onMask = { bitmap, elapsed ->
+                mlKitOverlayBitmap = bitmap
+                mlKitLatencyMs = elapsed
+                mlKitStatus = "STREAMING · ${elapsed} MS"
             },
             onError = { message ->
-                mlKitMainHandler.post {
-                    mlKitStatus = "FAILED · ${message.take(42)}"
-                    DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
-                }
+                mlKitStatus = "FAILED · ${message.take(42)}"
+                DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
             }
         )
     }
     val imageAnalysisExecutor = remember { Executors.newSingleThreadExecutor() }
 
-    LaunchedEffect(mlKitStreaming, segmentationTarget) {
-        val active = mlKitStreaming || segmentationTarget != SegmentationTarget.NONE
+    LaunchedEffect(mlKitPanelOpen, mlKitStreaming, segmentationTarget) {
+        val active = (mlKitPanelOpen && mlKitStreaming) || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
         if (!active) {
@@ -286,9 +279,11 @@ fun CameraScreen(
         LaunchedEffect(lookState.look, adjustments, segmentationTarget, camera, previewView?.width, previewView?.height) {
             val view = previewView ?: return@LaunchedEffect
             videoProcessor.update(
-                lookState.look, adjustments, segmentationTarget, view.width, view.height
+                lookState.look, adjustments, segmentationTarget, view.width, view.height,
+                camera?.cameraInfo?.lensFacing == CameraSelector.LENS_FACING_FRONT
             )
         }
+        LaunchedEffect(mlKitOverlayBitmap) { videoProcessor.setMask(mlKitOverlayBitmap) }
     }
 
     // The flash button acts as a torch in video mode.
@@ -324,9 +319,6 @@ fun CameraScreen(
         }
     }
 
-    // Keep the original main-branch viewfinder geometry. The parent owns the
-    // available camera area; PreviewView fills that area with FILL_CENTER.
-    // Do not derive the preview container size from the selected photo resolution.
     // v0.1.1 layout fix kept: preview and overlays share one root Box that receives the caller's modifier.
     Box(
         modifier = modifier
@@ -363,7 +355,7 @@ fun CameraScreen(
             factory = { ctx ->
                 PreviewView(ctx).apply {
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
+                    scaleType = PreviewView.ScaleType.FIT_CENTER
                     // COMPATIBLE (TextureView) is required: the preview RenderEffect does not work on a SurfaceView.
                     implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -374,7 +366,7 @@ fun CameraScreen(
             }
         )
 
-        if (mlKitStreaming) mlKitOverlayBitmap?.let { maskBitmap ->
+        if (mlKitPanelOpen && mlKitStreaming) mlKitOverlayBitmap?.let { maskBitmap ->
             Image(
                 bitmap = maskBitmap.asImageBitmap(),
                 contentDescription = "ML Kit segmentation overlay",
@@ -409,26 +401,135 @@ fun CameraScreen(
             active = true,
             modifier = Modifier.fillMaxSize()
         )
-
-        if (video.isRecording) {
-            val seconds = video.durationNanos / 1_000_000_000L
-            Row(
-                modifier = Modifier.align(Alignment.TopCenter).padding(CameraTokens.Space.md)
-                    .background(CameraTokens.Palette.scrim.copy(alpha = 0.94f), RoundedCornerShape(50))
-                    .border(1.dp, Color(225, 28, 48).copy(alpha = 0.48f), RoundedCornerShape(50))
-                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+        Column(
+            modifier = Modifier.align(Alignment.TopStart).padding(CameraTokens.Space.sm),
+            verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        if (mlKitPanelOpen) CameraTokens.Palette.accent else CameraTokens.Palette.surfaceRaised,
+                        RoundedCornerShape(CameraTokens.Radius.panel)
+                    )
+                    .clickable(role = Role.Button) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mlKitPanelOpen = !mlKitPanelOpen
+                    }
+                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
             ) {
-                Box(Modifier.size(7.dp).background(Color(225, 28, 48), CircleShape))
                 Text(
-                    String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60),
-                    color = CameraTokens.Palette.primary,
+                    "ML KIT",
+                    color = if (mlKitPanelOpen) CameraTokens.Palette.darkAccentContent else CameraTokens.Palette.primary,
                     fontSize = CameraTokens.Type.telemetry,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = CameraTokens.Type.telemetryTracking
                 )
             }
+
+            if (mlKitPanelOpen) {
+                Surface(
+                    color = CameraTokens.Palette.scrim.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(CameraTokens.Radius.panel),
+                    tonalElevation = 0.dp
+                ) {
+                    Column(
+                        modifier = Modifier.widthIn(min = 190.dp, max = 248.dp).padding(CameraTokens.Space.sm),
+                        verticalArrangement = Arrangement.spacedBy(CameraTokens.Space.xs)
+                    ) {
+                        Text(
+                            "SELFIE SEGMENTATION",
+                            color = CameraTokens.Palette.primary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = CameraTokens.Type.telemetryTracking
+                        )
+                        Text(
+                            mlKitStatus,
+                            color = if (mlKitStreaming) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Button(
+                            onClick = {
+                                mlKitStreaming = !mlKitStreaming
+                                mlKitStatus = if (mlKitStreaming) "PAUSED" else "STARTING STREAM…"
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 34.dp),
+                            contentPadding = PaddingValues(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
+                        ) {
+                            Text(if (mlKitStreaming) "STOP STREAM" else "START LIVE MASK", fontSize = CameraTokens.Type.micro)
+                        }
+                        Text("CAPTURE REGION", color = CameraTokens.Palette.secondary, fontSize = CameraTokens.Type.micro, letterSpacing = CameraTokens.Type.telemetryTracking)
+                        Row(horizontalArrangement = Arrangement.spacedBy(CameraTokens.Space.xxs), modifier = Modifier.fillMaxWidth()) {
+                            listOf(SegmentationTarget.NONE, SegmentationTarget.PERSON, SegmentationTarget.BACKGROUND).forEach { target ->
+                                val selected = segmentationTarget == target
+                                TextButton(
+                                    onClick = { onSegmentationTargetChange(target) },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = CameraTokens.Space.xxs, vertical = CameraTokens.Space.xxs)
+                                ) {
+                                    Text(
+                                        when (target) { SegmentationTarget.NONE -> "OFF"; SegmentationTarget.PERSON -> "PERSON"; SegmentationTarget.BACKGROUND -> "BG" },
+                                        color = if (selected) CameraTokens.Palette.accent else CameraTokens.Palette.secondary,
+                                        fontSize = CameraTokens.Type.micro,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            if (segmentationTarget == SegmentationTarget.NONE) "CAPTURE: FULL IMAGE" else "CAPTURE: ${segmentationTarget.name} ONLY",
+                            color = CameraTokens.Palette.primary,
+                            fontSize = CameraTokens.Type.micro,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (mlKitOverlayBitmap == null) "WAITING FOR MASK" else "${previewView?.width ?: 0}×${previewView?.height ?: 0} · ${mlKitLatencyMs}ms",
+                                color = CameraTokens.Palette.secondary,
+                                fontSize = CameraTokens.Type.micro,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                mlKitOverlayBitmap = null
+                                mlKitStatus = if (mlKitStreaming) "STREAMING…" else "PAUSED"
+                            }) { Text("CLEAR", fontSize = CameraTokens.Type.micro) }
+                        }
+                        Text(
+                            "PERSON / BACKGROUND MASK · NOT FACE ID",
+                            color = CameraTokens.Palette.secondary,
+                            fontSize = 9.sp,
+                            letterSpacing = CameraTokens.Type.telemetryTracking
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            if (videoMode) "VIDEO ▸ PHOTO" else "PHOTO ▸ VIDEO",
+            color = CameraTokens.Palette.primary,
+            fontSize = CameraTokens.Type.telemetry,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(CameraTokens.Space.sm)
+                .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
+                .clickable(enabled = !modeLocked, role = Role.Button) { onVideoModeChange(!videoMode) }
+                .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.sm)
+        )
+        if (video.isRecording) {
+            val seconds = video.durationNanos / 1_000_000_000L
+            Text(
+                String.format(Locale.US, "● REC %02d:%02d", seconds / 60, seconds % 60),
+                color = Color(225, 28, 48),
+                fontSize = CameraTokens.Type.telemetry,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.TopCenter).padding(CameraTokens.Space.sm)
+                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.panel))
+                    .padding(CameraTokens.Space.xs)
+            )
         }
 
         // The viewfinder remains live while image processing runs in the background.
@@ -464,18 +565,15 @@ fun CameraScreen(
         if (cameraState.maxZoom > cameraState.minZoom) {
             Text(
                 String.format(Locale.US, "%.1f×", cameraState.zoomRatio),
-                color = CameraTokens.Palette.primary,
-                fontSize = CameraTokens.Type.telemetry,
-                fontFamily = FontFamily.Monospace,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .padding(bottom = CameraTokens.Space.xs)
-                    .background(CameraTokens.Palette.scrim, CircleShape)
+                color = CameraTokens.Palette.primary, fontSize = CameraTokens.Type.telemetry, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = CameraTokens.Space.sm)
+                    .background(CameraTokens.Palette.scrim, RoundedCornerShape(CameraTokens.Radius.preview))
+                    .sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
                     .clickable(role = Role.Button) {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         camera?.cameraControl?.setZoomRatio(1f.coerceIn(cameraState.minZoom, cameraState.maxZoom))
                     }
-                    .padding(horizontal = CameraTokens.Space.md, vertical = CameraTokens.Space.xs)
+                    .padding(horizontal = CameraTokens.Space.sm, vertical = CameraTokens.Space.xs)
             )
         }
     }
@@ -599,18 +697,9 @@ fun CameraScreen(
             }
             if (requestId != bindGeneration) return@addListener
             val previewBuilder = Preview.Builder()
-            val imageAnalysisBuilder = ImageAnalysis.Builder()
-                // Segmentation does not benefit from a full-resolution camera stream.
-                // A smaller analysis input reduces ML Kit inference time and CPU/GPU
-                // work while Preview and VideoCapture keep their own requested quality.
-                .setTargetResolution(Size(640, 480))
+            val imageAnalysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            // Keep ML Kit on the same physical sensor as Preview and VideoCapture.
-            // Otherwise a selected physical lens can produce a different analysis FOV.
-            if (targetPhysicalCameraId != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                Camera2Interop.Extender(imageAnalysisBuilder).setPhysicalCameraId(targetPhysicalCameraId)
-            }
-            val imageAnalysis = imageAnalysisBuilder.build()
+                .build()
             imageAnalysis.setAnalyzer(imageAnalysisExecutor) { imageProxy -> mlKitEngine.analyze(imageProxy, view) }
             if (videoMode) {
                 // Video: Preview + VideoCapture + ML Kit analysis. No ImageCapture, to stay within stream limits.

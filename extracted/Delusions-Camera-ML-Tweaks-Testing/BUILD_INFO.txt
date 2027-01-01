@@ -1,0 +1,26 @@
+DELUSIONS BUILD INFO
+Project: DELUSIONS
+Feature: APP IDENTITY REFRESH + RELEASE DISTRIBUTION
+Build name: DELUSIONS-ICON-RELEASE
+Channel: TESTING
+App version: 0.25.4
+Version code: 76
+Build number: 248
+Source branch: delusions-icon-v0.25.4-release
+Base branch: preview-photo-parity-v0.25.3
+Base build: B247
+
+Changes:
+- Replaced the DELUSIONS launcher artwork with the approved marble portrait icon.
+- Added the new artwork as the adaptive launcher foreground with transparent outer area and black adaptive background.
+- Kept the existing application ID, package, camera pipeline and Look processing unchanged.
+- Replaced Actions artifact storage with a GitHub Releases testing pre-release.
+- The release includes the installable APK as a named release asset.
+
+Validation:
+- GitHub Actions compilation and APK packaging required.
+- Physical-device launcher icon appearance and camera behavior should be checked after installation.
+- Persistent signing depends on the existing DELUSIONS signing secrets.
+
+APK filename: DELUSIONS_ICON_UPDATE_v0.25.4_B248.apk
+Release tag: testing-v0.25.4-B248
