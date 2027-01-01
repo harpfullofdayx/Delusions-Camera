@@ -39,10 +39,10 @@ object PreviewEffects {
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
     /** @return false if the requested effect could not be applied (caller must reset its state). */
-    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null): Boolean {
+    fun apply(view: View, look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, segmentationTarget: SegmentationTarget = SegmentationTarget.NONE, segmentationMask: Bitmap? = null, faceMeshOverlay: Bitmap? = null): Boolean {
         // Segmentation is itself a preview effect, even when no LOOK or adjustment is active.
         if (look == Look.NONE && !falseColor && adjustments.isDefault &&
-            segmentationTarget == SegmentationTarget.NONE) {
+            segmentationTarget == SegmentationTarget.NONE && faceMeshOverlay == null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) view.setRenderEffect(null)
             removeResizeListener(view)
             lastError = null
@@ -56,7 +56,7 @@ object PreviewEffects {
         }
         return try {
             val masked = segmentationTarget != SegmentationTarget.NONE && segmentationMask != null
-            val source = PreviewShaders.build(look, falseColor, adjustments, masked)
+            val source = PreviewShaders.build(look, falseColor, adjustments, masked, faceMeshOverlay != null)
             Log.d(TAG, "Applying look=$look falseColor=$falseColor; " +
                 "api=${Build.VERSION.SDK_INT}; hardwareAccelerated=${view.isHardwareAccelerated}; " +
                 "attached=${view.isAttachedToWindow}")
@@ -65,6 +65,9 @@ object PreviewEffects {
             if (masked) {
                 shader.setInputShader("maskImage", BitmapShader(segmentationMask!!, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
                 shader.setFloatUniform("maskInvert", if (segmentationTarget == SegmentationTarget.BACKGROUND) 1f else 0f)
+            }
+            if (faceMeshOverlay != null) {
+                shader.setInputShader("faceMeshImage", BitmapShader(faceMeshOverlay, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP))
             }
             val width = view.width.coerceAtLeast(1).toFloat()
             val height = view.height.coerceAtLeast(1).toFloat()
@@ -117,12 +120,13 @@ object PreviewEffects {
 
 /** Builds AGSL source text from the shared tables, so shader and photo code cannot drift apart. */
 internal object PreviewShaders {
-    fun build(look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, masked: Boolean = false): String {
+    fun build(look: Look, falseColor: Boolean, adjustments: ImageAdjustments = ImageAdjustments.DEFAULT, masked: Boolean = false, faceMeshOverlay: Boolean = false): String {
         val sb = StringBuilder()
         sb.append("uniform shader sourceImage;\n")
         sb.append("uniform float2 resolution;\n")
         sb.append("uniform float spatialScale;\n")
         if (masked) { sb.append("uniform shader maskImage;\n"); sb.append("uniform float maskInvert;\n") }
+        if (faceMeshOverlay) sb.append("uniform shader faceMeshImage;\n")
         if (!falseColor && look == Look.HANDLE) sb.append("uniform float intensity;\n")
         sb.append("half4 sampleVirtual(float2 p) { return sourceImage.eval(p * spatialScale); }\n")
         if (!adjustments.colorMixer.normalized().isDefault) appendHsvHelpers(sb)
@@ -145,8 +149,13 @@ internal object PreviewShaders {
             sb.append("  float mask = maskImage.eval(fragCoord).a;\n")
             sb.append("  mask = mix(mask, 1.0 - mask, maskInvert);\n")
             sb.append("  float blend = smoothstep(0.38, 0.72, mask);\n")
-            sb.append("  return mix(c, half4(half3(o), c.a), blend);\n")
-        } else sb.append("  return half4(half3(o), c.a);\n")
+            sb.append("  o = mix(float3(c.rgb), o, blend);\n")
+        }
+        if (faceMeshOverlay) {
+            sb.append("  float meshAlpha = faceMeshImage.eval(fragCoord).a;\n")
+            sb.append("  o = mix(o, float3(0.36, 0.92, 0.86), clamp(meshAlpha, 0.0, 1.0));\n")
+        }
+        sb.append("  return half4(half3(o), c.a);\n")
         sb.append("}\n")
         // All spatial formulas operate in the PreviewView-sized virtual canvas.
         // Source samples are mapped back to the real input bitmap by sampleVirtual().
