@@ -10,6 +10,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
@@ -17,6 +18,7 @@ import androidx.camera.view.PreviewView
 import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.facemesh.FaceMesh
 import com.google.mlkit.vision.facemesh.FaceMeshDetection
 import com.google.mlkit.vision.facemesh.FaceMeshDetector
 import com.google.mlkit.vision.facemesh.FaceMeshDetectorOptions
@@ -49,17 +51,24 @@ data class FaceMeshFace(
     /** XYZ triples indexed by the original ML Kit point index. */
     val points: FloatArray,
     /** Triangle vertex indices, three integers per triangle. */
-    val triangleIndices: IntArray
+    val triangleIndices: IntArray,
+    /** Named ML Kit contours: face, eyes, brows, lips and nose bridge. */
+    val contours: Map<String, FloatArray>
 )
 
-data class FaceMeshFrame(
+/** Model-independent face payload shared by preview, diagnostics and effect adapters. */
+data class FaceData(
     val faces: List<FaceMeshFace>,
     val imageWidth: Int,
     val imageHeight: Int,
     val rotationDegrees: Int,
     val inferenceMs: Long,
-    val timestampMs: Long
+    val timestampMs: Long,
+    /** Optional transparent wireframe raster in PreviewView coordinates. */
+    val overlayBitmap: Bitmap? = null
 )
+
+typealias FaceMeshFrame = FaceData
 
 private object SegmentationResultExecutor {
     // ML Kit Task listeners default to the Android main thread. Mask rasterization is
@@ -189,16 +198,44 @@ class SelfieSegmentationEngine(
                                                 }
                                             }
                                         }
-                                        FaceMeshFace(Rect(mesh.boundingBox()), points, triangles)
+                                        fun contour(type: Int): FloatArray {
+                                            val contourPoints = mesh.getPoints(type)
+                                            val values = FloatArray(contourPoints.size * 3)
+                                            contourPoints.forEachIndexed { index, point ->
+                                                val position = point.position
+                                                val offset = index * 3
+                                                values[offset] = position.x
+                                                values[offset + 1] = position.y
+                                                values[offset + 2] = position.z
+                                            }
+                                            return values
+                                        }
+                                        val contours = mapOf(
+                                            "face" to contour(FaceMesh.FACE_OVAL),
+                                            "leftEye" to contour(FaceMesh.LEFT_EYE),
+                                            "rightEye" to contour(FaceMesh.RIGHT_EYE),
+                                            "leftBrowTop" to contour(FaceMesh.LEFT_EYEBROW_TOP),
+                                            "leftBrowBottom" to contour(FaceMesh.LEFT_EYEBROW_BOTTOM),
+                                            "rightBrowTop" to contour(FaceMesh.RIGHT_EYEBROW_TOP),
+                                            "rightBrowBottom" to contour(FaceMesh.RIGHT_EYEBROW_BOTTOM),
+                                            "upperLipTop" to contour(FaceMesh.UPPER_LIP_TOP),
+                                            "upperLipBottom" to contour(FaceMesh.UPPER_LIP_BOTTOM),
+                                            "lowerLipTop" to contour(FaceMesh.LOWER_LIP_TOP),
+                                            "lowerLipBottom" to contour(FaceMesh.LOWER_LIP_BOTTOM),
+                                            "noseBridge" to contour(FaceMesh.NOSE_BRIDGE)
+                                        )
+                                        FaceMeshFace(Rect(mesh.boundingBox()), points, triangles, contours)
                                     }
+                                    val overlay = createFaceMeshOverlay(meshes, imageProxy, previewView)
                                     onFaceMesh(
-                                        FaceMeshFrame(
+                                        FaceData(
                                             faces = faces,
                                             imageWidth = frameWidth,
                                             imageHeight = frameHeight,
                                             rotationDegrees = rotation,
                                             inferenceMs = SystemClock.elapsedRealtime() - startedAt,
-                                            timestampMs = SystemClock.elapsedRealtime()
+                                            timestampMs = SystemClock.elapsedRealtime(),
+                                            overlayBitmap = overlay
                                         )
                                     )
                                 }
@@ -221,6 +258,78 @@ class SelfieSegmentationEngine(
             imageProxy.close()
             onError(error.message ?: error.javaClass.simpleName)
         }
+    }
+
+    private fun createFaceMeshOverlay(
+        meshes: List<FaceMesh>,
+        imageProxy: ImageProxy,
+        previewView: PreviewView
+    ): Bitmap? {
+        val width = previewView.width
+        val height = previewView.height
+        if (width <= 0 || height <= 0 || meshes.isEmpty()) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val transform = previewView.outputTransform?.let { target ->
+            Matrix().also { CoordinateTransform(transformFactory.getOutputTransform(imageProxy), target).transform(it) }
+        } ?: run {
+            val rotation = imageProxy.imageInfo.rotationDegrees
+            val rawWidth = imageProxy.width
+            val rawHeight = imageProxy.height
+            val sourceWidth = if (rotation == 90 || rotation == 270) rawHeight else rawWidth
+            val sourceHeight = if (rotation == 90 || rotation == 270) rawWidth else rawHeight
+            val scale = maxOf(width.toFloat() / sourceWidth, height.toFloat() / sourceHeight)
+            Matrix().apply {
+                setScale(scale, scale)
+                postTranslate((width - sourceWidth * scale) * 0.5f, (height - sourceHeight * scale) * 0.5f)
+            }
+        }
+        val meshPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(190, 90, 235, 220)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.15f
+        }
+        val contourPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(235, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        canvas.save()
+        canvas.concat(transform)
+        meshes.forEach { mesh ->
+            mesh.allTriangles.forEach { triangle ->
+                val points = triangle.allPoints()
+                if (points.size == 3) {
+                    val path = Path().apply {
+                        moveTo(points[0].position.x, points[0].position.y)
+                        lineTo(points[1].position.x, points[1].position.y)
+                        lineTo(points[2].position.x, points[2].position.y)
+                        close()
+                    }
+                    canvas.drawPath(path, meshPaint)
+                }
+            }
+            val contourTypes = intArrayOf(
+                FaceMesh.FACE_OVAL, FaceMesh.LEFT_EYE, FaceMesh.RIGHT_EYE,
+                FaceMesh.LEFT_EYEBROW_TOP, FaceMesh.LEFT_EYEBROW_BOTTOM,
+                FaceMesh.RIGHT_EYEBROW_TOP, FaceMesh.RIGHT_EYEBROW_BOTTOM,
+                FaceMesh.UPPER_LIP_TOP, FaceMesh.UPPER_LIP_BOTTOM,
+                FaceMesh.LOWER_LIP_TOP, FaceMesh.LOWER_LIP_BOTTOM, FaceMesh.NOSE_BRIDGE
+            )
+            contourTypes.forEach { type ->
+                val points = mesh.getPoints(type)
+                if (points.size >= 2) {
+                    val path = Path().apply {
+                        moveTo(points.first().position.x, points.first().position.y)
+                        points.drop(1).forEach { lineTo(it.position.x, it.position.y) }
+                        close()
+                    }
+                    canvas.drawPath(path, contourPaint)
+                }
+            }
+        }
+        canvas.restore()
+        return bitmap
     }
 
     private fun createPreviewMask(
