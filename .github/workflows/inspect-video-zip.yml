@@ -8,6 +8,7 @@ on:
     paths:
       - ".github/workflows/inspect-video-zip.yml"
       - "Delusions-Camera-video-mode.zip"
+      - "app/build.gradle.kts"
 
 permissions:
   contents: write
