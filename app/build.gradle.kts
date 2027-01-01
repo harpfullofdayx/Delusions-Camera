@@ -15,7 +15,7 @@ android {
         versionCode = 80
         versionName = "0.25.8"
 
-        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the ARM64-only segmentation and Face Mesh payload for v0.25.8 after ML Kit API compatibility fixes.
+        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the ARM64-only segmentation and Face Mesh payload for v0.25.8 after ML Kit Kotlin accessor fixes.
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
