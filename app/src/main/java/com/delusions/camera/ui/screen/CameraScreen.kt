@@ -147,6 +147,7 @@ import com.delusions.camera.state.LookState
 import com.delusions.camera.state.MonitorState
 import com.delusions.camera.segmentation.SelfieSegmentationEngine
 import com.delusions.camera.segmentation.PreviewMaskFrame
+import com.delusions.camera.segmentation.FaceMeshFrame
 import com.delusions.camera.segmentation.SegmentationTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -243,6 +244,8 @@ fun CameraScreen(
     var mlKitStatus by remember { mutableStateOf("PAUSED") }
     var mlKitLatencyMs by remember { mutableLongStateOf(0L) }
     var mlKitOverlayBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var faceMeshFrame by remember { mutableStateOf<FaceMeshFrame?>(null) }
+    var faceMeshLatencyMs by remember { mutableLongStateOf(0L) }
     val mlKitEngine = remember {
         SelfieSegmentationEngine(
             onMask = { frame, inferenceMs, totalMs ->
@@ -252,13 +255,25 @@ fun CameraScreen(
                 mlKitMainHandler.post {
                     mlKitOverlayBitmap = frame.bitmap
                     mlKitLatencyMs = totalMs
-                    mlKitStatus = "STREAMING · ML ${inferenceMs} MS · PIPE ${totalMs} MS"
+                    val faceCount = faceMeshFrame?.faces?.size ?: 0
+                    mlKitStatus = "STREAMING · ML ${inferenceMs} MS · FACE ${faceCount}/${faceMeshLatencyMs} MS · PIPE ${totalMs} MS"
                 }
             },
             onError = { message ->
                 mlKitMainHandler.post {
                     mlKitStatus = "FAILED · ${message.take(42)}"
                     DebugLog.warn("ML_KIT", "Selfie segmentation failed: $message")
+                }
+            },
+            onFaceMesh = { frame ->
+                mlKitMainHandler.post {
+                    faceMeshFrame = frame
+                    faceMeshLatencyMs = frame.inferenceMs
+                }
+            },
+            onFaceMeshError = { message ->
+                mlKitMainHandler.post {
+                    DebugLog.warn("FACE_MESH", "Face Mesh failed: $message")
                 }
             }
         )
@@ -268,8 +283,11 @@ fun CameraScreen(
     LaunchedEffect(mlKitStreaming, segmentationTarget) {
         val active = mlKitStreaming || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
+        mlKitEngine.setFaceMeshEnabled(active)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
         if (!active) {
+            faceMeshFrame = null
+            faceMeshLatencyMs = 0L
             // Do not recycle a published mask here: Compose/RenderThread may still be sampling it.
             mlKitOverlayBitmap = null
         }
