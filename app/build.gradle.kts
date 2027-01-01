@@ -15,7 +15,7 @@ android {
         versionCode = 80
         versionName = "0.25.8"
 
-        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the bundled segmentation and Face Mesh payload.
+        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the ARM64-only segmentation and Face Mesh payload for v0.25.8.
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
