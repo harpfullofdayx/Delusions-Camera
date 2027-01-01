@@ -82,6 +82,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.FlipCameraAndroid
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Layers
@@ -202,6 +203,7 @@ fun CameraScreen(
     cameraState: CameraSessionState,
     selectedCameraId: String?,
     selectedPhysicalCameraId: String?,
+    isFrontCamera: Boolean,
     selectedResolution: String,
     availableResolutionSizes: List<String>,
     showGrid: Boolean,
@@ -291,10 +293,11 @@ fun CameraScreen(
         }
     }
 
-    // The flash button acts as a torch in video mode.
-    LaunchedEffect(camera, videoMode, cameraState.flash) {
+    // TORCH is continuous on the rear LED, or screen illumination on the front camera.
+    LaunchedEffect(camera, cameraState.flash, isFrontCamera) {
+        val torchEnabled = !isFrontCamera && cameraState.flash == FlashSetting.TORCH
         camera?.takeIf { it.cameraInfo.hasFlashUnit() }
-            ?.cameraControl?.enableTorch(videoMode && cameraState.flash == FlashSetting.ON)
+            ?.cameraControl?.enableTorch(torchEnabled)
     }
 
     DisposableEffect(previewView, video.isRecording) {
@@ -386,6 +389,11 @@ fun CameraScreen(
             )
         }
 
+        // A front-facing camera has no LED flash. Use the display as a continuous fill light.
+        if (isFrontCamera && cameraState.flash == FlashSetting.TORCH) {
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.42f)))
+        }
+
         AnimatedVisibility(
             visible = captureFeedback,
             enter = fadeIn(),
@@ -444,7 +452,7 @@ fun CameraScreen(
         FocusIndicator(
             point = cameraState.focusTap
         )
-        if (cameraState.hasFlash) {
+        if (cameraState.hasFlash || isFrontCamera) {
             IconButton(
                 onClick = { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove); cameraState.flash = cameraState.flash.next() },
                 modifier = Modifier.align(Alignment.TopEnd).sizeIn(minWidth = CameraTokens.Control.minimumTouchTarget, minHeight = CameraTokens.Control.minimumTouchTarget)
@@ -454,8 +462,9 @@ fun CameraScreen(
                         FlashSetting.OFF -> Icons.Default.FlashOff
                         FlashSetting.AUTO -> Icons.Default.FlashAuto
                         FlashSetting.ON -> Icons.Default.FlashOn
+                        FlashSetting.TORCH -> Icons.Default.FlashlightOn
                     },
-                    contentDescription = "Flash",
+                    contentDescription = if (cameraState.flash == FlashSetting.TORCH) "Torch" else "Flash",
                     tint = CameraTokens.Palette.primary
                 )
             }
