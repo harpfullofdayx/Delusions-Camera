@@ -87,6 +87,32 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Prepare persistent DELUSIONS signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.DELUSIONS_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.DELUSIONS_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DELUSIONS_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.DELUSIONS_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Actions secret for persistent DELUSIONS signing: $name"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/delusions-signing.p12"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          {
+            echo "DELUSIONS_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "DELUSIONS_STORE_PASSWORD=$STORE_PASSWORD"
+            echo "DELUSIONS_KEY_ALIAS=$KEY_ALIAS"
+            echo "DELUSIONS_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Assemble debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
 
