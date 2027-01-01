@@ -232,7 +232,7 @@ class SelfieSegmentationEngine(
                                         val triangles = IntArray(mesh.allTriangles.size * 3)
                                         var triangleOffset = 0
                                         mesh.allTriangles.forEach { triangle ->
-                                            triangle.allPoints().forEach { point ->
+                                            triangle.allPoints.forEach { point ->
                                                 if (triangleOffset < triangles.size) {
                                                     triangles[triangleOffset++] = point.index
                                                 }
@@ -338,7 +338,7 @@ class SelfieSegmentationEngine(
         canvas.concat(transform)
         meshes.forEach { mesh ->
             mesh.allTriangles.forEach { triangle ->
-                val points = triangle.allPoints()
+                val points = triangle.allPoints
                 if (points.size == 3) {
                     val path = Path().apply {
                         moveTo(points[0].position.x, points[0].position.y)
