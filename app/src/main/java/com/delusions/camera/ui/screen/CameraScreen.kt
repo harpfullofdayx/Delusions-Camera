@@ -539,11 +539,11 @@ fun CameraScreen(
 
     // Preview-only effect (Look and/or False Color). If it cannot be applied, both are switched off
     // so the saved photo can never get a Look the preview is not showing.
-    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap, faceMeshFrame?.overlayBitmap) {
+    LaunchedEffect(previewView, lookState.look, monitorState.falseColor, adjustments, segmentationTarget, mlKitOverlayBitmap, faceMeshFrame) {
         val view = previewView ?: return@LaunchedEffect
         val ok = PreviewEffects.apply(
             view, lookState.look, monitorState.falseColor, adjustments,
-            segmentationTarget, mlKitOverlayBitmap, faceMeshFrame?.overlayBitmap
+            segmentationTarget, mlKitOverlayBitmap, faceMeshFrame
         )
         if (!ok) {
             DebugLog.error("PREVIEW", PreviewEffects.lastError ?: "Preview effect application failed")
