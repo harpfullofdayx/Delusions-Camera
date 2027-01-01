@@ -10,12 +10,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
 import android.os.SystemClock
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
 import androidx.camera.view.transform.CoordinateTransform
 import androidx.camera.view.transform.ImageProxyTransformFactory
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.facemesh.FaceMeshDetection
+import com.google.mlkit.vision.facemesh.FaceMeshDetector
+import com.google.mlkit.vision.facemesh.FaceMeshDetectorOptions
 import com.google.mlkit.vision.segmentation.Segmentation
 import com.google.mlkit.vision.segmentation.SegmentationMask
 import com.google.mlkit.vision.segmentation.selfie.SelfieSegmenterOptions
@@ -23,6 +27,8 @@ import java.nio.ByteOrder
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * CameraX stream processor based on Google's SegmenterProcessor / SegmentationGraphic.
@@ -37,6 +43,24 @@ data class PreviewMaskFrame(
     val sensorToAnalysis: Matrix
 )
 
+/** Compact, immutable Face Mesh snapshot in the rotated InputImage coordinate space. */
+data class FaceMeshFace(
+    val bounds: Rect,
+    /** XYZ triples indexed by the original ML Kit point index. */
+    val points: FloatArray,
+    /** Triangle vertex indices, three integers per triangle. */
+    val triangleIndices: IntArray
+)
+
+data class FaceMeshFrame(
+    val faces: List<FaceMeshFace>,
+    val imageWidth: Int,
+    val imageHeight: Int,
+    val rotationDegrees: Int,
+    val inferenceMs: Long,
+    val timestampMs: Long
+)
+
 private object SegmentationResultExecutor {
     // ML Kit Task listeners default to the Android main thread. Mask rasterization is
     // deliberately kept off the UI thread; this executor is shared for the app lifetime.
@@ -47,9 +71,13 @@ private object SegmentationResultExecutor {
 
 class SelfieSegmentationEngine(
     private val onMask: (PreviewMaskFrame, Long, Long) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onFaceMesh: (FaceMeshFrame) -> Unit = {},
+    private val onFaceMeshError: (String) -> Unit = {}
 ) : AutoCloseable {
     private val enabled = AtomicBoolean(false)
+    private val faceMeshEnabled = AtomicBoolean(false)
+    private val lastFaceMeshAt = AtomicLong(0L)
     private val transformFactory = ImageProxyTransformFactory().apply {
         // ML Kit returns segmentation coordinates in the rotated input-image space.
         // CameraX's transform must use the matching rotation when mapping those coordinates
@@ -64,9 +92,17 @@ class SelfieSegmentationEngine(
             .enableRawSizeMask()
             .build()
     )
+    private val faceMeshDetector: FaceMeshDetector =
+        FaceMeshDetection.getClient(FaceMeshDetectorOptions.DEFAULT_OPTIONS)
 
     fun setEnabled(value: Boolean) {
         enabled.set(value)
+    }
+
+    /** Face Mesh is throttled independently so it never queues stale frames behind segmentation. */
+    fun setFaceMeshEnabled(value: Boolean) {
+        faceMeshEnabled.set(value)
+        if (!value) lastFaceMeshAt.set(0L)
     }
 
     fun analyze(imageProxy: ImageProxy, previewView: PreviewView) {
@@ -82,28 +118,105 @@ class SelfieSegmentationEngine(
 
         val startedAt = SystemClock.elapsedRealtime()
         try {
-            val input = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
-            segmenter.process(input)
-                .addOnSuccessListener(SegmentationResultExecutor.executor) { mask ->
-                    try {
-                        if (enabled.get()) {
-                            val inferenceMs = SystemClock.elapsedRealtime() - startedAt
-                            val frame = createPreviewMask(mask, imageProxy, previewView)
-                            if (frame != null) {
-                                val totalMs = SystemClock.elapsedRealtime() - startedAt
-                                onMask(frame, inferenceMs, totalMs)
+            val rotation = imageProxy.imageInfo.rotationDegrees
+            val input = InputImage.fromMediaImage(mediaImage, rotation)
+            val now = SystemClock.elapsedRealtime()
+            val previousFaceMeshAt = lastFaceMeshAt.get()
+            val runFaceMesh = faceMeshEnabled.get() &&
+                now - previousFaceMeshAt >= FACE_MESH_INTERVAL_MS &&
+                lastFaceMeshAt.compareAndSet(previousFaceMeshAt, now)
+
+            // Both detectors share the same CameraX frame. Keep ImageProxy alive until
+            // every detector that received this InputImage has completed.
+            val pendingDetectors = AtomicInteger(if (runFaceMesh) 2 else 1)
+            val finishDetector: () -> Unit = {
+                if (pendingDetectors.decrementAndGet() == 0) imageProxy.close()
+            }
+
+            try {
+                segmenter.process(input)
+                    .addOnSuccessListener(SegmentationResultExecutor.executor) { mask ->
+                        try {
+                            if (enabled.get()) {
+                                val inferenceMs = SystemClock.elapsedRealtime() - startedAt
+                                val frame = createPreviewMask(mask, imageProxy, previewView)
+                                if (frame != null) {
+                                    val totalMs = SystemClock.elapsedRealtime() - startedAt
+                                    onMask(frame, inferenceMs, totalMs)
+                                }
+                            }
+                        } catch (error: Exception) {
+                            onError(error.message ?: "Could not render segmentation mask")
+                        }
+                    }
+                    .addOnFailureListener(SegmentationResultExecutor.executor) { error ->
+                        onError(error.message ?: "ML Kit segmentation failed")
+                    }
+                    .addOnCompleteListener(SegmentationResultExecutor.executor) {
+                        finishDetector()
+                    }
+            } catch (error: Exception) {
+                onError(error.message ?: "ML Kit segmentation failed")
+                finishDetector()
+            }
+
+            if (runFaceMesh) {
+                try {
+                    faceMeshDetector.process(input)
+                        .addOnSuccessListener(SegmentationResultExecutor.executor) { meshes ->
+                            try {
+                                if (enabled.get() && faceMeshEnabled.get()) {
+                                    val quarterTurn = rotation == 90 || rotation == 270
+                                    val frameWidth = if (quarterTurn) imageProxy.height else imageProxy.width
+                                    val frameHeight = if (quarterTurn) imageProxy.width else imageProxy.height
+                                    val faces = meshes.map { mesh ->
+                                        val points = FloatArray(mesh.allPoints.size * 3)
+                                        mesh.allPoints.forEach { point ->
+                                            val offset = point.index() * 3
+                                            val position = point.position
+                                            if (offset >= 0 && offset + 2 < points.size) {
+                                                points[offset] = position.x
+                                                points[offset + 1] = position.y
+                                                points[offset + 2] = position.z
+                                            }
+                                        }
+                                        val triangles = IntArray(mesh.allTriangles.size * 3)
+                                        var triangleOffset = 0
+                                        mesh.allTriangles.forEach { triangle ->
+                                            triangle.allPoints().forEach { point ->
+                                                if (triangleOffset < triangles.size) {
+                                                    triangles[triangleOffset++] = point.index()
+                                                }
+                                            }
+                                        }
+                                        FaceMeshFace(Rect(mesh.boundingBox()), points, triangles)
+                                    }
+                                    onFaceMesh(
+                                        FaceMeshFrame(
+                                            faces = faces,
+                                            imageWidth = frameWidth,
+                                            imageHeight = frameHeight,
+                                            rotationDegrees = rotation,
+                                            inferenceMs = SystemClock.elapsedRealtime() - startedAt,
+                                            timestampMs = SystemClock.elapsedRealtime()
+                                        )
+                                    )
+                                }
+                            } catch (error: Exception) {
+                                onFaceMeshError(error.message ?: "Could not read Face Mesh result")
                             }
                         }
-                    } catch (error: Exception) {
-                        onError(error.message ?: "Could not render segmentation mask")
-                    }
+                        .addOnFailureListener(SegmentationResultExecutor.executor) { error ->
+                            onFaceMeshError(error.message ?: "ML Kit Face Mesh failed")
+                        }
+                        .addOnCompleteListener(SegmentationResultExecutor.executor) {
+                            finishDetector()
+                        }
+                } catch (error: Exception) {
+                    onFaceMeshError(error.message ?: "ML Kit Face Mesh failed")
+                    finishDetector()
                 }
-                .addOnFailureListener(SegmentationResultExecutor.executor) { error ->
-                    onError(error.message ?: "ML Kit segmentation failed")
-                }
-                .addOnCompleteListener(SegmentationResultExecutor.executor) {
-                    imageProxy.close()
-                }
+            }
         } catch (error: Exception) {
             imageProxy.close()
             onError(error.message ?: error.javaClass.simpleName)
@@ -266,6 +379,12 @@ class SelfieSegmentationEngine(
 
     override fun close() {
         enabled.set(false)
+        faceMeshEnabled.set(false)
         segmenter.close()
+        faceMeshDetector.close()
+    }
+
+    private companion object {
+        const val FACE_MESH_INTERVAL_MS = 100L // 10 FPS maximum; segmentation remains full-rate.
     }
 }
