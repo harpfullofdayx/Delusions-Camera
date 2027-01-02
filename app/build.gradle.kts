@@ -12,10 +12,10 @@ android {
         applicationId = "com.delusions.camera"
         minSdk = 26
         targetSdk = 35
-        versionCode = 81
-        versionName = "0.25.9"
+        versionCode = 82
+        versionName = "0.26.0"
 
-        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the ARM64-only segmentation and Face Mesh payload for v0.25.8 after ML Kit Kotlin accessor fixes.
+        // Experimental distribution: ship only ARM64 (arm64-v8a); CI audits the ARM64-only segmentation and Face Mesh payload for v0.25.8 after ML Kit Kotlin accessor fixes and temporary Face Mesh compatibility rollback.
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
