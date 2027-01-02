@@ -141,8 +141,13 @@ class SelfieSegmentationEngine(
             .enableRawSizeMask()
             .build()
     )
-    private val faceMeshDetector: FaceMeshDetector =
+    // Face Mesh is disabled while its ML Kit binary dependency conflicts with
+    // the newer ML Kit Common required by Selfie Segmentation. Keep lazy as a
+    // safety barrier so it cannot crash app startup if re-enabled accidentally.
+    private val faceMeshDetectorDelegate = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         FaceMeshDetection.getClient()
+    }
+    private val faceMeshDetector: FaceMeshDetector by faceMeshDetectorDelegate
 
     fun setEnabled(value: Boolean) {
         enabled.set(value)
@@ -530,7 +535,7 @@ class SelfieSegmentationEngine(
         enabled.set(false)
         faceMeshEnabled.set(false)
         segmenter.close()
-        faceMeshDetector.close()
+        if (faceMeshDetectorDelegate.isInitialized()) faceMeshDetector.close()
     }
 
     private companion object {
