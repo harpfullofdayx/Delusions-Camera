@@ -283,7 +283,9 @@ fun CameraScreen(
     LaunchedEffect(mlKitStreaming, segmentationTarget) {
         val active = mlKitStreaming || segmentationTarget != SegmentationTarget.NONE
         mlKitEngine.setEnabled(active)
-        mlKitEngine.setFaceMeshEnabled(active)
+        // Temporarily disable ML Kit Face Mesh: beta1 is binary-incompatible with
+        // ML Kit Common 18.x used by Selfie Segmentation. Segmentation stays active.
+        mlKitEngine.setFaceMeshEnabled(false)
         mlKitStatus = if (active) "STARTING STREAM…" else "PAUSED"
         if (!active) {
             faceMeshFrame = null
